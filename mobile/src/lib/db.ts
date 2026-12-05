@@ -1,0 +1,275 @@
+import type { SQLiteDatabase } from 'expo-sqlite';
+
+import type { Units } from './units';
+
+export type MealItem = {
+  name: string;
+  portion: string;
+  grams: number;
+  calories: number;
+  protein_g: number;
+  carbs_g: number;
+  fat_g: number;
+  saved_food_id?: string | null;
+};
+
+export type Meal = {
+  id: number;
+  eatenAt: string; // ISO timestamp
+  label: string;
+  items: MealItem[];
+  calories: number;
+  protein_g: number;
+  carbs_g: number;
+  fat_g: number;
+};
+
+export type SavedFood = {
+  id: string;
+  name: string;
+  serving: string;
+  grams: number;
+  calories: number;
+  protein_g: number;
+  carbs_g: number;
+  fat_g: number;
+};
+
+export type Goal = 'lose' | 'maintain' | 'gain';
+
+/** Mirrors the Goals schema in server/src/coach.ts. All weights stored in kg. */
+export type Goals = {
+  body: { goal: Goal; targetDelta: number; targetWeightKg: number | null; targetDate: string | null };
+  diet: { proteinPerKg: number; notes: string };
+  gym: {
+    sessionsPerWeek: number | null;
+    focus: 'strength' | 'hypertrophy' | 'general' | null;
+    liftTargets: { name: string; weightKg: number; reps: number }[];
+  };
+  cardio: { runKmPerWeek: number | null; swimMPerWeek: number | null; raceGoal: string };
+  notes: string;
+};
+
+export type Profile = { age: number | null; sex: 'male' | 'female' | 'other' | null; heightCm: number | null };
+
+export type Settings = { units: Units; goals: Goals; profile: Profile };
+
+export const DEFAULT_SETTINGS: Settings = {
+  units: 'kg',
+  goals: {
+    body: { goal: 'lose', targetDelta: 500, targetWeightKg: null, targetDate: null },
+    diet: { proteinPerKg: 1.8, notes: '' },
+    gym: { sessionsPerWeek: null, focus: null, liftTargets: [] },
+    cardio: { runKmPerWeek: null, swimMPerWeek: null, raceGoal: '' },
+    notes: '',
+  },
+  profile: { age: null, sex: null, heightCm: null },
+};
+
+export async function migrate(db: SQLiteDatabase) {
+  await db.execAsync(`
+    PRAGMA journal_mode = WAL;
+    CREATE TABLE IF NOT EXISTS meals (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      eaten_at TEXT NOT NULL,
+      label TEXT NOT NULL,
+      items_json TEXT NOT NULL,
+      calories REAL NOT NULL,
+      protein_g REAL NOT NULL,
+      carbs_g REAL NOT NULL,
+      fat_g REAL NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS meals_eaten_at ON meals (eaten_at);
+    CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS foods (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      serving TEXT NOT NULL,
+      grams REAL NOT NULL,
+      calories REAL NOT NULL,
+      protein_g REAL NOT NULL,
+      carbs_g REAL NOT NULL,
+      fat_g REAL NOT NULL,
+      use_count INTEGER NOT NULL DEFAULT 0,
+      updated_at TEXT NOT NULL
+    );
+  `);
+}
+
+// ---------- Meals ----------
+
+type MealRow = {
+  id: number;
+  eaten_at: string;
+  label: string;
+  items_json: string;
+  calories: number;
+  protein_g: number;
+  carbs_g: number;
+  fat_g: number;
+};
+
+const toMeal = (r: MealRow): Meal => ({
+  id: r.id,
+  eatenAt: r.eaten_at,
+  label: r.label,
+  items: JSON.parse(r.items_json),
+  calories: r.calories,
+  protein_g: r.protein_g,
+  carbs_g: r.carbs_g,
+  fat_g: r.fat_g,
+});
+
+export function totals(items: MealItem[]) {
+  return items.reduce(
+    (t, i) => ({
+      calories: t.calories + i.calories,
+      protein_g: t.protein_g + i.protein_g,
+      carbs_g: t.carbs_g + i.carbs_g,
+      fat_g: t.fat_g + i.fat_g,
+    }),
+    { calories: 0, protein_g: 0, carbs_g: 0, fat_g: 0 },
+  );
+}
+
+export async function addMeal(db: SQLiteDatabase, label: string, items: MealItem[], eatenAt = new Date()) {
+  const t = totals(items);
+  await db.runAsync(
+    'INSERT INTO meals (eaten_at, label, items_json, calories, protein_g, carbs_g, fat_g) VALUES (?, ?, ?, ?, ?, ?, ?)',
+    eatenAt.toISOString(),
+    label,
+    JSON.stringify(items),
+    t.calories,
+    t.protein_g,
+    t.carbs_g,
+    t.fat_g,
+  );
+  await bumpFoodUse(db, items);
+}
+
+export async function updateMeal(db: SQLiteDatabase, id: number, label: string, items: MealItem[], eatenAt: Date) {
+  const t = totals(items);
+  await db.runAsync(
+    'UPDATE meals SET eaten_at = ?, label = ?, items_json = ?, calories = ?, protein_g = ?, carbs_g = ?, fat_g = ? WHERE id = ?',
+    eatenAt.toISOString(),
+    label,
+    JSON.stringify(items),
+    t.calories,
+    t.protein_g,
+    t.carbs_g,
+    t.fat_g,
+    id,
+  );
+}
+
+export async function getMeal(db: SQLiteDatabase, id: number): Promise<Meal | null> {
+  const r = await db.getFirstAsync<MealRow>('SELECT * FROM meals WHERE id = ?', id);
+  return r ? toMeal(r) : null;
+}
+
+export async function deleteMeal(db: SQLiteDatabase, id: number) {
+  await db.runAsync('DELETE FROM meals WHERE id = ?', id);
+}
+
+export async function mealsBetween(db: SQLiteDatabase, start: Date, end: Date): Promise<Meal[]> {
+  const rows = await db.getAllAsync<MealRow>(
+    'SELECT * FROM meals WHERE eaten_at >= ? AND eaten_at < ? ORDER BY eaten_at DESC',
+    start.toISOString(),
+    end.toISOString(),
+  );
+  return rows.map(toMeal);
+}
+
+// ---------- Saved foods ----------
+
+const newId = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+
+/** Most-used first, so the AI and the picker see your staples first. */
+export async function listFoods(db: SQLiteDatabase): Promise<SavedFood[]> {
+  return db.getAllAsync<SavedFood>(
+    'SELECT id, name, serving, grams, calories, protein_g, carbs_g, fat_g FROM foods ORDER BY use_count DESC, name COLLATE NOCASE',
+  );
+}
+
+/** Saves an item as a reusable food. Re-saving the same name updates it instead of duplicating. */
+export async function saveFood(db: SQLiteDatabase, item: MealItem): Promise<string> {
+  const existing = await db.getFirstAsync<{ id: string }>('SELECT id FROM foods WHERE name = ? COLLATE NOCASE', item.name.trim());
+  const id = existing?.id ?? newId();
+  await db.runAsync(
+    `INSERT INTO foods (id, name, serving, grams, calories, protein_g, carbs_g, fat_g, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT(id) DO UPDATE SET name = excluded.name, serving = excluded.serving, grams = excluded.grams,
+       calories = excluded.calories, protein_g = excluded.protein_g, carbs_g = excluded.carbs_g, fat_g = excluded.fat_g,
+       updated_at = excluded.updated_at`,
+    id,
+    item.name.trim(),
+    item.portion || `${Math.round(item.grams)} g`,
+    item.grams,
+    item.calories,
+    item.protein_g,
+    item.carbs_g,
+    item.fat_g,
+    new Date().toISOString(),
+  );
+  return id;
+}
+
+export async function deleteFood(db: SQLiteDatabase, id: string) {
+  await db.runAsync('DELETE FROM foods WHERE id = ?', id);
+}
+
+async function bumpFoodUse(db: SQLiteDatabase, items: MealItem[]) {
+  for (const i of items) if (i.saved_food_id) await db.runAsync('UPDATE foods SET use_count = use_count + 1 WHERE id = ?', i.saved_food_id);
+}
+
+export const foodToItem = (f: SavedFood, servings = 1): MealItem => ({
+  name: f.name,
+  portion: servings === 1 ? f.serving : `${servings} × ${f.serving}`,
+  grams: f.grams * servings,
+  calories: f.calories * servings,
+  protein_g: f.protein_g * servings,
+  carbs_g: f.carbs_g * servings,
+  fat_g: f.fat_g * servings,
+  saved_food_id: f.id,
+});
+
+// ---------- Settings & key-value ----------
+
+async function getKV<T>(db: SQLiteDatabase, key: string): Promise<T | null> {
+  const row = await db.getFirstAsync<{ value: string }>('SELECT value FROM settings WHERE key = ?', key);
+  return row ? (JSON.parse(row.value) as T) : null;
+}
+
+async function setKV(db: SQLiteDatabase, key: string, value: unknown) {
+  await db.runAsync(
+    'INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value',
+    key,
+    JSON.stringify(value),
+  );
+}
+
+export async function getSettings(db: SQLiteDatabase): Promise<Settings> {
+  const raw = await getKV<Partial<Settings> & { goal?: Goal; targetDelta?: number }>(db, 'settings');
+  if (!raw) return DEFAULT_SETTINGS;
+  const d = DEFAULT_SETTINGS;
+  const g = raw.goals;
+  return {
+    units: raw.units ?? d.units,
+    profile: { ...d.profile, ...raw.profile },
+    goals: {
+      // Older versions stored goal/targetDelta at the top level.
+      body: { ...d.goals.body, ...(raw.goal ? { goal: raw.goal, targetDelta: raw.targetDelta ?? 500 } : {}), ...g?.body },
+      diet: { ...d.goals.diet, ...g?.diet },
+      gym: { ...d.goals.gym, ...g?.gym },
+      cardio: { ...d.goals.cardio, ...g?.cardio },
+      notes: g?.notes ?? '',
+    },
+  };
+}
+
+export async function saveSettings(db: SQLiteDatabase, s: Settings) {
+  await setKV(db, 'settings', s);
+}
+
+export const getCoachReport = <T>(db: SQLiteDatabase) => getKV<{ at: string; focus: string; report: T }>(db, 'coach_report');
+export const saveCoachReport = (db: SQLiteDatabase, focus: string, report: unknown) =>
+  setKV(db, 'coach_report', { at: new Date().toISOString(), focus, report });

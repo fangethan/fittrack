@@ -1,0 +1,213 @@
+import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
+import * as ImagePicker from 'expo-image-picker';
+import { router, useLocalSearchParams } from 'expo-router';
+import { useSQLiteContext } from 'expo-sqlite';
+import { useState } from 'react';
+import { ActivityIndicator, Alert, Image, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+
+import { Button, Segmented } from '@/components/Button';
+import { FoodPicker } from '@/components/FoodPicker';
+import { MealEditor } from '@/components/MealEditor';
+import { analyzeMealPhoto, estimateMealText } from '@/lib/api';
+import { addMeal, foodToItem, listFoods, type MealItem } from '@/lib/db';
+import { dayKey } from '@/lib/energy';
+import { Card, useTheme } from '@/lib/ui';
+
+type Mode = 'photo' | 'describe' | 'foods' | 'manual';
+type Draft = { label: string; items: MealItem[]; notes?: string; key: number };
+
+const BLANK: MealItem = { name: '', portion: '', grams: 100, calories: 0, protein_g: 0, carbs_g: 0, fat_g: 0, saved_food_id: null };
+
+/** Opened as /log?date=YYYY-MM-DD from History to add food to a past day. */
+function pastDate(param: string | undefined): Date | null {
+  if (!param || !/^\d{4}-\d{2}-\d{2}$/.test(param) || param === dayKey(new Date())) return null;
+  const [y, m, d] = param.split('-').map(Number);
+  return new Date(y, m - 1, d, 12); // midday, so it lands on the right day in any timezone shift
+}
+
+export default function LogMeal() {
+  const db = useSQLiteContext();
+  const t = useTheme();
+  const params = useLocalSearchParams<{ date?: string }>();
+  const forDate = pastDate(params.date);
+  const [mode, setMode] = useState<Mode>('photo');
+  const [photo, setPhoto] = useState<string | null>(null);
+  const [hint, setHint] = useState('');
+  const [text, setText] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [draft, setDraft] = useState<Draft | null>(null);
+  const [picker, setPicker] = useState(false);
+
+  const reset = () => {
+    setPhoto(null);
+    setHint('');
+    setText('');
+    setDraft(null);
+  };
+
+  const switchMode = (m: Mode) => {
+    reset();
+    setMode(m);
+    if (m === 'manual') setDraft({ label: '', items: [BLANK], key: Date.now() });
+    if (m === 'foods') setPicker(true);
+  };
+
+  const pick = async (source: 'camera' | 'library') => {
+    const perm =
+      source === 'camera' ? await ImagePicker.requestCameraPermissionsAsync() : await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (!perm.granted) {
+      Alert.alert('Permission needed', `Allow ${source} access in Settings to log meals from photos.`);
+      return;
+    }
+    const opts: ImagePicker.ImagePickerOptions = { mediaTypes: ['images'], quality: 1 };
+    const res = source === 'camera' ? await ImagePicker.launchCameraAsync(opts) : await ImagePicker.launchImageLibraryAsync(opts);
+    if (!res.canceled) setPhoto(res.assets[0].uri);
+  };
+
+  const run = async (f: () => Promise<{ label: string; items: MealItem[]; notes: string }>) => {
+    setBusy(true);
+    try {
+      const r = await f();
+      if (!r.items.length) Alert.alert('No food found', r.notes || 'Try again with more detail.');
+      else setDraft({ ...r, key: Date.now() });
+    } catch (e) {
+      Alert.alert('Could not estimate', e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const analyzePhoto = () =>
+    run(async () => {
+      // Phone photos are several MB; 1024px wide is plenty to identify food and keeps the upload small.
+      const rendered = await ImageManipulator.manipulate(photo!).resize({ width: 1024 }).renderAsync();
+      const img = await rendered.saveAsync({ format: SaveFormat.JPEG, compress: 0.7, base64: true });
+      if (!img.base64) throw new Error('Could not encode photo');
+      return analyzeMealPhoto(img.base64, hint.trim() || undefined, await listFoods(db));
+    });
+
+  const analyzeText = () => run(async () => estimateMealText(text.trim(), await listFoods(db)));
+
+  const save = async (label: string, items: MealItem[]) => {
+    await addMeal(db, label, items, forDate ?? new Date());
+    reset();
+    if (forDate) {
+      const day = dayKey(forDate);
+      router.setParams({ date: undefined });
+      router.navigate(`/day/${day}`);
+    } else router.navigate('/');
+  };
+
+  const input = [styles.input, { color: t.text, borderColor: t.border, backgroundColor: t.card }];
+
+  return (
+    <SafeAreaView style={{ flex: 1, backgroundColor: t.bg }} edges={['top']}>
+      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+        <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
+          <Text style={[styles.h1, { color: t.text }]}>Log food</Text>
+          {forDate ? (
+            <View style={[styles.banner, { backgroundColor: t.card, borderColor: t.accent }]}>
+              <Text style={{ color: t.text, flex: 1 }}>
+                Adding to {forDate.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'short' })}
+              </Text>
+              <Button small variant="secondary" title="Use today" onPress={() => router.setParams({ date: undefined })} />
+            </View>
+          ) : null}
+          <Segmented
+            value={mode}
+            onChange={switchMode}
+            options={[
+              { value: 'photo', label: 'Photo' },
+              { value: 'describe', label: 'Describe' },
+              { value: 'foods', label: 'My foods' },
+              { value: 'manual', label: 'Manual' },
+            ]}
+          />
+
+          {!draft && mode === 'photo' ? (
+            !photo ? (
+              <View style={styles.row}>
+                <Button title="Take photo" onPress={() => pick('camera')} />
+                <View style={{ width: 12 }} />
+                <Button title="Choose photo" onPress={() => pick('library')} variant="secondary" />
+              </View>
+            ) : (
+              <>
+                <Image source={{ uri: photo }} style={styles.photo} />
+                <TextInput
+                  value={hint}
+                  onChangeText={setHint}
+                  placeholder="Optional details, e.g. 'cooked in butter, large bowl'"
+                  placeholderTextColor={t.muted}
+                  style={input}
+                />
+                <View style={styles.row}>
+                  <Button title={busy ? 'Analyzing…' : 'Estimate calories'} onPress={analyzePhoto} disabled={busy} />
+                  <View style={{ width: 12 }} />
+                  <Button title="Retake" onPress={reset} variant="secondary" disabled={busy} />
+                </View>
+              </>
+            )
+          ) : null}
+
+          {!draft && mode === 'describe' ? (
+            <>
+              <TextInput
+                value={text}
+                onChangeText={setText}
+                multiline
+                placeholder={"What did you eat? e.g.\n2 scrambled eggs, 2 slices sourdough with butter, my protein shake"}
+                placeholderTextColor={t.muted}
+                style={[...input, { minHeight: 96, textAlignVertical: 'top' }]}
+              />
+              <View style={styles.row}>
+                <Button title={busy ? 'Estimating…' : 'Estimate'} onPress={analyzeText} disabled={busy || text.trim().length < 2} />
+              </View>
+              <Text style={[styles.note, { color: t.muted }]}>
+                Foods you&apos;ve saved (☆) are matched by name and use your exact numbers, e.g. &quot;my shake&quot; or &quot;2 servings of
+                overnight oats&quot;.
+              </Text>
+            </>
+          ) : null}
+
+          {!draft && mode === 'foods' ? (
+            <Card>
+              <Text style={{ color: t.muted, marginBottom: 10 }}>Pick a saved food to start a meal. You can add more items after.</Text>
+              <Button small title="Open My foods" onPress={() => setPicker(true)} />
+            </Card>
+          ) : null}
+
+          {busy ? <ActivityIndicator style={{ marginVertical: 16 }} /> : null}
+
+          {draft ? (
+            <MealEditor
+              key={draft.key}
+              initialLabel={draft.label}
+              initialItems={draft.items}
+              notes={draft.notes}
+              saveTitle="Save meal"
+              onSave={save}
+              onDiscard={() => switchMode(mode)}
+            />
+          ) : null}
+        </ScrollView>
+      </KeyboardAvoidingView>
+      <FoodPicker
+        visible={picker}
+        onClose={() => setPicker(false)}
+        onPick={(f, n) => setDraft({ label: '', items: [foodToItem(f, n)], key: Date.now() })}
+      />
+    </SafeAreaView>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: { padding: 16, paddingBottom: 40 },
+  h1: { fontSize: 32, fontWeight: '800', marginBottom: 12 },
+  row: { flexDirection: 'row', marginBottom: 12 },
+  photo: { width: '100%', aspectRatio: 4 / 3, borderRadius: 14, marginBottom: 12 },
+  input: { borderWidth: StyleSheet.hairlineWidth, borderRadius: 10, padding: 12, fontSize: 15, marginBottom: 12 },
+  note: { fontSize: 12, lineHeight: 17 },
+  banner: { flexDirection: 'row', alignItems: 'center', borderWidth: 1.5, borderRadius: 12, padding: 10, marginBottom: 12 },
+});

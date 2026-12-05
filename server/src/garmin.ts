@@ -1,0 +1,188 @@
+// Garmin Connect Personal API client.
+// Docs: https://developer.garmin.com/gc-developer-program/personal/personal-api/
+// Swagger: https://developer.garmin.com/gc-developer-program/personal/swagger-docs/
+//
+// Your personal API key (Garmin Connect web → Settings → Personal API Key) is exchanged for a
+// 24-hour OAuth2 access token. No refresh tokens: we just request a new one.
+
+const BASE = 'https://personal.connectapi.garmin.com';
+
+export class GarminError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+  ) {
+    super(message);
+  }
+}
+
+/** Subset of SummarizedActivityDTO we use. Distances in meters, durations in seconds, speeds in m/s. */
+export type GarminActivity = {
+  activityId: number;
+  activityName: string | null;
+  startTimeLocal: string; // "yyyy-MM-dd HH:mm:ss", user's local time
+  activityType: { typeKey: string; parentTypeId?: number };
+  distance: number | null;
+  duration: number | null;
+  movingDuration: number | null;
+  averageSpeed: number | null;
+  averageHR: number | null;
+  maxHR: number | null;
+  calories: number | null;
+  elevationGain: number | null;
+  averageRunningCadenceInStepsPerMinute: number | null;
+  averageSwolf: number | null;
+  averageSwimCadenceInStrokesPerMinute: number | null;
+  poolLength: number | null; // centimeters
+  activeLengths: number | null;
+  strokes: number | null;
+  aerobicTrainingEffect: number | null;
+  anaerobicTrainingEffect: number | null;
+  activityTrainingLoad: number | null;
+  vO2MaxValue: number | null;
+};
+
+export type GarminDaily = {
+  date: string; // YYYY-MM-DD
+  burnedActive: number | null;
+  burnedResting: number | null;
+  restingHR: number | null;
+};
+
+type DailySummaryV2 = {
+  calendarDate: string;
+  calories?: { burnedResting?: number | null; burnedActive?: number | null; burnedTotal?: number | null } | null;
+  heartRate?: { restingValue?: number | null } | null;
+};
+
+export type Wellness = {
+  days: GarminDaily[];
+  vo2max: { date: string; value: number }[];
+  hrv: { date: string; lastNightAvg: number | null; weeklyAvg: number | null; status: string | null }[];
+  sleep: { date: string; hours: number; score: number | null }[];
+};
+
+export class GarminClient {
+  private token: { value: string; expiresAt: number } | null = null;
+  private cache = new Map<string, { at: number; data: unknown }>();
+
+  constructor(private apiKey: string) {}
+
+  private async accessToken(): Promise<string> {
+    if (this.token && this.token.expiresAt - Date.now() > 60 * 60_000) return this.token.value;
+    const res = await fetch(`${BASE}/personalapitoken-service/personal-api/personal-api-key/token`, {
+      method: 'POST',
+      headers: { Authorization: `ApiKey ${this.apiKey}` },
+    });
+    if (res.status === 401 || res.status === 403)
+      throw new GarminError('Garmin rejected the personal API key. It may have expired; create a new one in Garmin Connect.', res.status);
+    if (!res.ok) throw new GarminError(`Garmin token request failed: ${res.status}`, res.status);
+    // The docs don't show the response body, so accept the common OAuth2 field spellings.
+    const body = (await res.json()) as Record<string, unknown>;
+    const value = (body.access_token ?? body.accessToken ?? body.token) as string | undefined;
+    if (!value) throw new GarminError('Garmin token response had no access token.', 502);
+    const expiresIn = Number(body.expires_in ?? body.expiresIn ?? 24 * 3600);
+    this.token = { value, expiresAt: Date.now() + expiresIn * 1000 };
+    return value;
+  }
+
+  private async get<T>(path: string, ttlMs = 5 * 60_000): Promise<T | null> {
+    const hit = this.cache.get(path);
+    if (hit && Date.now() - hit.at < ttlMs) return hit.data as T;
+    const doFetch = async () =>
+      fetch(`${BASE}${path}`, { headers: { Authorization: `Bearer ${await this.accessToken()}`, accept: 'application/json' } });
+    let res = await doFetch();
+    if (res.status === 401) {
+      this.token = null; // token revoked or expired early: retry once with a fresh one
+      res = await doFetch();
+    }
+    if (res.status === 204) {
+      this.cache.set(path, { at: Date.now(), data: null }); // "no data" is an answer too; don't re-ask every time
+      return null;
+    }
+    if (res.status === 429) throw new GarminError('Garmin rate limit hit; try again later.', 429);
+    if (!res.ok) throw new GarminError(`Garmin ${path.split('?')[0]} failed: ${res.status}`, res.status);
+    const data = (await res.json()) as T;
+    this.cache.set(path, { at: Date.now(), data });
+    return data;
+  }
+
+  /** Activities whose local start date is within [startDate, endDate] (YYYY-MM-DD), newest first. */
+  async activities(startDate: string, endDate: string): Promise<GarminActivity[]> {
+    const out: GarminActivity[] = [];
+    for (let start = 0; start < 2000; start += 99) {
+      const page =
+        (await this.get<GarminActivity[]>(
+          `/activitylist-service/activities/search/activities?startDate=${startDate}&endDate=${endDate}&start=${start}&limit=99`,
+        )) ?? [];
+      out.push(...page);
+      if (page.length < 99) break;
+    }
+    return out;
+  }
+
+  /** Latest weigh-in per day, oldest first. Used instead of Apple Health when HealthKit is off. */
+  async weights(startDate: string, endDate: string): Promise<{ date: string; kg: number }[]> {
+    const res = await this.get<{
+      dailyWeightSummaries?: { summaryDate: string; latestWeight?: { weight?: number | null } | null }[];
+    }>(`/weight-service/weight/range/${startDate}/${endDate}`, 30 * 60_000);
+    return (res?.dailyWeightSummaries ?? [])
+      .filter((d) => d.latestWeight?.weight)
+      .map((d) => {
+        const w = d.latestWeight!.weight!;
+        // The spec says kilograms; older Garmin endpoints used grams, so convert if it's clearly grams.
+        return { date: d.summaryDate, kg: w > 500 ? w / 1000 : w };
+      })
+      .sort((a, b) => a.date.localeCompare(b.date));
+  }
+
+  /** Calories burned + resting HR per day. Garmin allows up to 1 year per request. */
+  async daily(startDate: string, endDate: string): Promise<GarminDaily[]> {
+    const summaries = await this.get<{ data: DailySummaryV2[] }>(
+      `/usersummary-service/v2/dailysummaries?startDate=${startDate}&endDate=${endDate}`,
+      // Past days don't change; cache longer ranges for longer.
+      30 * 60_000,
+    );
+    return (summaries?.data ?? []).map((d) => ({
+      date: d.calendarDate,
+      burnedActive: d.calories?.burnedActive ?? null,
+      burnedResting: d.calories?.burnedResting ?? null,
+      restingHR: d.heartRate?.restingValue ?? null,
+    }));
+  }
+
+  async wellness(startDate: string, endDate: string): Promise<Wellness> {
+    const [summaries, maxmet, hrv, sleep] = await Promise.all([
+      this.get<{ data: DailySummaryV2[] }>(`/usersummary-service/v2/dailysummaries?startDate=${startDate}&endDate=${endDate}`),
+      this.get<{ generic?: { calendarDate: string; vo2MaxValue?: number; vo2MaxPreciseValue?: number } }[]>(
+        `/metrics-service/metrics/maxmet/daily/${startDate}/${endDate}`,
+      ).catch(() => null),
+      this.get<{ hrvSummaries?: { calendarDate: string; lastNightAvg?: number; weeklyAvg?: number; status?: string }[] }>(
+        `/hrv-service/hrv/daily/${startDate}/${endDate}`,
+      ).catch(() => null),
+      this.get<{ calendarDate: string; sleepTimeSeconds?: number; sleepScores?: { overall?: { value?: number } } }[]>(
+        `/sleep-service/sleep/dailySleepSummariesByDate?startDate=${startDate}&endDate=${endDate}`,
+      ).catch(() => null),
+    ]);
+    return {
+      days: (summaries?.data ?? []).map((d) => ({
+        date: d.calendarDate,
+        burnedActive: d.calories?.burnedActive ?? null,
+        burnedResting: d.calories?.burnedResting ?? null,
+        restingHR: d.heartRate?.restingValue ?? null,
+      })),
+      vo2max: (maxmet ?? [])
+        .filter((m) => m.generic && (m.generic.vo2MaxPreciseValue ?? m.generic.vo2MaxValue))
+        .map((m) => ({ date: m.generic!.calendarDate, value: (m.generic!.vo2MaxPreciseValue ?? m.generic!.vo2MaxValue)! })),
+      hrv: (hrv?.hrvSummaries ?? []).map((h) => ({
+        date: h.calendarDate,
+        lastNightAvg: h.lastNightAvg ?? null,
+        weeklyAvg: h.weeklyAvg ?? null,
+        status: h.status ?? null,
+      })),
+      sleep: (sleep ?? [])
+        .filter((s) => s.sleepTimeSeconds)
+        .map((s) => ({ date: s.calendarDate, hours: (s.sleepTimeSeconds ?? 0) / 3600, score: s.sleepScores?.overall?.value ?? null })),
+    };
+  }
+}

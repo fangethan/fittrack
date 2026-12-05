@@ -1,0 +1,203 @@
+import Anthropic from '@anthropic-ai/sdk';
+import { serve } from '@hono/node-server';
+import { Hono, type Context } from 'hono';
+import { bearerAuth } from 'hono/bearer-auth';
+import { bodyLimit } from 'hono/body-limit';
+import { z } from 'zod';
+
+import { summarizeCardio } from './cardio.js';
+import { RefusedError } from './claude.js';
+import { coach, CoachRequest } from './coach.js';
+import { GarminClient, GarminError } from './garmin.js';
+import { HevyClient, HevyError } from './hevy.js';
+import { analyzeMealPhoto, estimateMealText, SavedFood } from './meals.js';
+import { summarize } from './training.js';
+
+const APP_TOKEN = process.env.APP_TOKEN;
+if (!APP_TOKEN) throw new Error('Set APP_TOKEN in server/.env (any long random string; the app sends it).');
+if (!process.env.ANTHROPIC_API_KEY) throw new Error('Set ANTHROPIC_API_KEY in server/.env.');
+
+const hevy = process.env.HEVY_API_KEY ? new HevyClient(process.env.HEVY_API_KEY) : null;
+const garmin = process.env.GARMIN_API_KEY ? new GarminClient(process.env.GARMIN_API_KEY) : null;
+
+const DAY = 86_400_000;
+/** Local calendar date (YYYY-MM-DD) for the phone, given its getTimezoneOffset(). */
+const localDate = (tzOffset: number, daysAgo = 0) => new Date(Date.now() - tzOffset * 60_000 - daysAgo * DAY).toISOString().slice(0, 10);
+
+const app = new Hono();
+
+app.get('/health', (c) => c.json({ ok: true }));
+app.use('/v1/*', bearerAuth({ token: APP_TOKEN }));
+
+/** Which integrations the server has keys for, so the app knows what to show. */
+app.get('/v1/status', (c) => c.json({ hevy: !!hevy, garmin: !!garmin }));
+
+function handleError(c: Context, e: unknown) {
+  if (e instanceof RefusedError) return c.json({ error: e.message }, 422);
+  if (e instanceof HevyError || e instanceof GarminError) return c.json({ error: e.message }, e.status === 429 ? 429 : 502);
+  if (e instanceof Anthropic.RateLimitError) return c.json({ error: 'AI rate limit hit, try again shortly.' }, 429);
+  if (e instanceof Anthropic.APIError) {
+    console.error('Anthropic API error', e.status, e.message);
+    return c.json({ error: 'Upstream AI error' }, 502);
+  }
+  if (e instanceof z.ZodError) {
+    console.error('Unexpected AI output shape', e.issues);
+    return c.json({ error: 'AI returned an unexpected format, try again.' }, 502);
+  }
+  console.error(e);
+  return c.json({ error: 'Something went wrong' }, 500);
+}
+
+// ---------- Food ----------
+
+const AnalyzeBody = z.object({
+  imageBase64: z.string().min(100),
+  mediaType: z.enum(['image/jpeg', 'image/png', 'image/webp']).default('image/jpeg'),
+  hint: z.string().max(500).optional(),
+  savedFoods: z.array(SavedFood).max(500).default([]),
+});
+
+app.post('/v1/meals/analyze', bodyLimit({ maxSize: 8 * 1024 * 1024 }), async (c) => {
+  const parsed = AnalyzeBody.safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) return c.json({ error: 'Invalid request body' }, 400);
+  const { imageBase64, mediaType, hint, savedFoods } = parsed.data;
+  try {
+    return c.json(await analyzeMealPhoto(imageBase64, mediaType, hint, savedFoods));
+  } catch (e) {
+    return handleError(c, e);
+  }
+});
+
+const TextBody = z.object({ text: z.string().min(2).max(1000), savedFoods: z.array(SavedFood).max(500).default([]) });
+
+app.post('/v1/meals/estimate-text', bodyLimit({ maxSize: 512 * 1024 }), async (c) => {
+  const parsed = TextBody.safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) return c.json({ error: 'Invalid request body' }, 400);
+  try {
+    return c.json(await estimateMealText(parsed.data.text, parsed.data.savedFoods));
+  } catch (e) {
+    return handleError(c, e);
+  }
+});
+
+// ---------- Gym (Hevy) ----------
+
+const WeeksQuery = z.object({
+  weeks: z.coerce.number().int().min(4).max(26).default(8),
+  // Minutes from Date.prototype.getTimezoneOffset() on the phone, so weeks start on the user's Monday.
+  tzOffset: z.coerce.number().int().min(-840).max(840).default(0),
+});
+
+async function trainingSummary(weeks: number, tzOffset: number) {
+  if (!hevy) return null;
+  const now = new Date();
+  // Extra week of margin so the earliest week is complete in every timezone.
+  const workouts = await hevy.workoutsSince(new Date(now.getTime() - (weeks + 1) * 7 * DAY));
+  const templates = await hevy.templatesFor(workouts.flatMap((w) => w.exercises.map((e) => e.exercise_template_id)));
+  return summarize(workouts, templates, { now, weeks, tzOffsetMin: tzOffset });
+}
+
+app.get('/v1/training/summary', async (c) => {
+  if (!hevy) return c.json({ error: 'Hevy is not connected. Set HEVY_API_KEY in server/.env.' }, 503);
+  const q = WeeksQuery.safeParse(c.req.query());
+  if (!q.success) return c.json({ error: 'Invalid query' }, 400);
+  try {
+    return c.json(await trainingSummary(q.data.weeks, q.data.tzOffset));
+  } catch (e) {
+    return handleError(c, e);
+  }
+});
+
+// ---------- Cardio + recovery (Garmin) ----------
+
+async function cardioSummary(weeks: number, tzOffset: number) {
+  if (!garmin) return null;
+  const activities = await garmin.activities(localDate(tzOffset, weeks * 7 + 7), localDate(tzOffset));
+  return summarizeCardio(activities, { now: new Date(), tzOffsetMin: tzOffset, weeks });
+}
+
+app.get('/v1/cardio/summary', async (c) => {
+  if (!garmin) return c.json({ error: 'Garmin is not connected. Set GARMIN_API_KEY in server/.env.' }, 503);
+  const q = WeeksQuery.safeParse(c.req.query());
+  if (!q.success) return c.json({ error: 'Invalid query' }, 400);
+  try {
+    return c.json(await cardioSummary(q.data.weeks, q.data.tzOffset));
+  } catch (e) {
+    return handleError(c, e);
+  }
+});
+
+const WellnessQuery = z.object({
+  days: z.coerce.number().int().min(1).max(60).default(21),
+  tzOffset: z.coerce.number().int().min(-840).max(840).default(0),
+});
+
+app.get('/v1/garmin/wellness', async (c) => {
+  if (!garmin) return c.json({ error: 'Garmin is not connected. Set GARMIN_API_KEY in server/.env.' }, 503);
+  const q = WellnessQuery.safeParse(c.req.query());
+  if (!q.success) return c.json({ error: 'Invalid query' }, 400);
+  try {
+    return c.json(await garmin.wellness(localDate(q.data.tzOffset, q.data.days), localDate(q.data.tzOffset)));
+  } catch (e) {
+    return handleError(c, e);
+  }
+});
+
+const DailyQuery = z.object({
+  days: z.coerce.number().int().min(1).max(366).default(31),
+  tzOffset: z.coerce.number().int().min(-840).max(840).default(0),
+});
+
+/** Calories burned per day for long history views (week up to a year). */
+app.get('/v1/garmin/daily', async (c) => {
+  if (!garmin) return c.json({ error: 'Garmin is not connected. Set GARMIN_API_KEY in server/.env.' }, 503);
+  const q = DailyQuery.safeParse(c.req.query());
+  if (!q.success) return c.json({ error: 'Invalid query' }, 400);
+  try {
+    // Garmin caps a request at one year, so a 366-day request starts 365 days back.
+    return c.json(await garmin.daily(localDate(q.data.tzOffset, Math.min(q.data.days, 365)), localDate(q.data.tzOffset)));
+  } catch (e) {
+    return handleError(c, e);
+  }
+});
+
+app.get('/v1/garmin/weights', async (c) => {
+  if (!garmin) return c.json({ error: 'Garmin is not connected. Set GARMIN_API_KEY in server/.env.' }, 503);
+  const q = DailyQuery.safeParse(c.req.query());
+  if (!q.success) return c.json({ error: 'Invalid query' }, 400);
+  try {
+    return c.json(await garmin.weights(localDate(q.data.tzOffset, Math.min(q.data.days, 365)), localDate(q.data.tzOffset)));
+  } catch (e) {
+    return handleError(c, e);
+  }
+});
+
+// ---------- AI coach ----------
+
+app.post('/v1/coach', bodyLimit({ maxSize: 1024 * 1024 }), async (c) => {
+  const parsed = CoachRequest.safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) return c.json({ error: 'Invalid request body', issues: parsed.error.issues.slice(0, 5) }, 400);
+  const req = parsed.data;
+  try {
+    // An integration failing (expired key, rate limit) shouldn't block coaching on the rest.
+    const soft = <T>(p: Promise<T>) =>
+      p.catch((e) => {
+        console.warn('coach: data source failed', e instanceof Error ? e.message : e);
+        return null;
+      });
+    const [training, cardio, wellness] = await Promise.all([
+      req.focus === 'cardio' || req.focus === 'diet' ? null : soft(trainingSummary(8, req.tzOffset)),
+      req.focus === 'gym' || req.focus === 'diet' ? null : soft(cardioSummary(8, req.tzOffset)),
+      garmin ? soft(garmin.wellness(localDate(req.tzOffset, 28), localDate(req.tzOffset))) : null,
+    ]);
+    return c.json(await coach(req, { training, cardio, wellness }));
+  } catch (e) {
+    return handleError(c, e);
+  }
+});
+
+const port = Number(process.env.PORT ?? 8787);
+// 0.0.0.0 so a phone on the same Wi-Fi can reach your laptop during development.
+serve({ fetch: app.fetch, port, hostname: '0.0.0.0' }, (info) => {
+  console.log(`fittrack server listening on http://localhost:${info.port} (hevy: ${!!hevy}, garmin: ${!!garmin})`);
+});

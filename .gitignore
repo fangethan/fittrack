@@ -1,0 +1,11 @@
+# Dependencies
+node_modules/
+
+# Secrets: API keys and app tokens live here, never commit them
+.env
+.env.*
+!.env.example
+
+# OS / editor
+.DS_Store
+*.log
