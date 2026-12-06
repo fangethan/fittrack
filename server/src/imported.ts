@@ -61,7 +61,14 @@ export function templatesForImported(workouts: HevyWorkout[]): Map<string, Exerc
 }
 
 /** Gym stats from imported workouts. Hevy's API lists workouts newest first; the CSV is oldest first, so sort. */
+/**
+ * Gym stats from imported workouts. Cardio logged in Hevy (e.g. a run) is left out: runs come from
+ * Garmin, and counting them here too would double them and inflate hard sets.
+ */
 export function summarizeImported(workouts: HevyWorkout[], opts: Parameters<typeof summarize>[2]) {
-  const newestFirst = [...workouts].sort((a, b) => b.start_time.localeCompare(a.start_time));
+  const newestFirst = workouts
+    .map((w) => ({ ...w, exercises: w.exercises.filter((e) => guessMuscles(e.title).primary !== 'cardio') }))
+    .filter((w) => w.exercises.length)
+    .sort((a, b) => b.start_time.localeCompare(a.start_time));
   return summarize(newestFirst, templatesForImported(newestFirst), opts);
 }

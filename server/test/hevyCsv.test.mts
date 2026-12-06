@@ -71,6 +71,8 @@ assert(m('Seated Calf Raise') === 'calves' && m('Crunch (Machine)') === 'abdomin
 assert(m('Bench Press (Barbell)') === 'chest' && m('Incline Bench Press (Dumbbell)') === 'chest' && m('Lateral Raise (Dumbbell)') === 'shoulders', 'bench / incline / lateral raise');
 assert(m('Bicep Curl (Dumbbell)') === 'biceps' && m('Triceps Kickback (Cable)') === 'triceps' && m('Glute Kickback (Machine)') === 'glutes', 'curl vs leg curl, triceps vs glute kickback');
 assert(m('Romanian Deadlift (Barbell)') === 'hamstrings' && m('Deadlift (Barbell)') === 'glutes' && m('Seated Cable Row - V Grip (Cable)') === 'upper_back', 'RDL / deadlift / row');
+assert(m('crossover hops') === 'quadriceps' && m('Box Jump') === 'quadriceps' && m('forward hops') === 'quadriceps', 'jumps and hops are legs, not chest crossovers');
+assert(m('Seated Wrist Extension (Barbell)') === 'forearms' && m('Cable Core Pallof Press') === 'abdominals' && m('Cable Twist (Down to up)') === 'abdominals', 'wrist extension / pallof press / cable twist');
 assert(m('Treadmill') === 'cardio' && m('Some Custom Thing') === 'other', 'cardio and unknown');
 assert(exerciseId(' Pull  Up ') === exerciseId('pull up'), 'exercise id ignores case and spacing');
 
@@ -83,3 +85,9 @@ const lastWeek = (name: string) => sum.muscles.find((x) => x.muscle === name);
 assert(!!lastWeek('quadriceps') && !!lastWeek('chest') && !!lastWeek('lats'), 'muscle sets computed for quads, chest, lats');
 assert(sum.lifts.some((l) => /Bench Press/.test(l.title)) && !sum.lifts.some((l) => l.title === 'Pull Up'), 'bench is a tracked lift; bodyweight pull up is not');
 assert(sum.recent.length === 3 && sum.recent[0].title === 'Morning workout ☀️' && sum.recent[2].title.startsWith('Push, with'), 'recent workouts listed newest first');
+
+// cardio logged in Hevy is left to Garmin
+const runOnly = parseHevyCsv(H + '\n' + `"Intervals","5 Dec 2026, 17:00","5 Dec 2026, 18:00","","Running","","",0,"normal",,,8.83,2940,`).workouts;
+const withRun = summarizeImported([...out.workouts, ...extra, ...runOnly], { now, weeks: 4, tzOffsetMin: now.getTimezoneOffset() });
+assert(withRun.recent.length === 3 && !withRun.recent.some((w) => w.title === 'Intervals'), 'a run-only Hevy workout is not counted as a gym session');
+assert(JSON.stringify(withRun.weeks) === JSON.stringify(sum.weeks), 'runs add no hard sets or minutes to gym weeks');

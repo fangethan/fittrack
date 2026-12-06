@@ -6,6 +6,7 @@ export type MuscleGuess = { primary: string; secondary: string[] };
 // First match wins, so specific names come before generic ones ("leg curl" before "curl", "calf raise" before "raise").
 const RULES: [RegExp, string, string[]][] = [
   [/treadmill|running|\brun\b|cycling|\bbike\b|elliptical|stair|rowing machine|jump rope|ski erg/, 'cardio', []],
+  [/\bhops?\b|box jump|broad jump|jump squat|plyo/, 'quadriceps', ['glutes', 'calves']],
   [/hip abduct|abductor/, 'abductors', ['glutes']],
   [/hip adduct|adductor/, 'adductors', []],
   [/calf|calves/, 'calves', []],
@@ -22,13 +23,13 @@ const RULES: [RegExp, string, string[]][] = [
   [/overhead press|shoulder press|military|arnold|\bohp\b|push press/, 'shoulders', ['triceps']],
   [/pull[- ]?up|chin[- ]?up|pulldown|pull down|pullover|muscle up/, 'lats', ['biceps']],
   [/\brows?\b|\browing\b/, 'upper_back', ['lats', 'biceps']],
-  [/wrist curl|forearm|farmer/, 'forearms', []],
+  [/wrist (curl|extension)|forearm|farmer/, 'forearms', []],
   [/tricep|skull ?crusher|pushdown|push down|close grip bench|kickback/, 'triceps', []],
   [/\bdips?\b/, 'triceps', ['chest', 'shoulders']],
   [/bench press|chest press|push[- ]?up|press up|floor press/, 'chest', ['triceps', 'shoulders']],
   [/fly|flye|pec deck|crossover/, 'chest', ['shoulders']],
   [/curl/, 'biceps', ['forearms']],
-  [/crunch|sit[- ]?up|plank|leg raise|knee raise|\babs?\b|russian twist|ab wheel|rollout|hollow|v[- ]up|wood ?chop|oblique/, 'abdominals', []],
+  [/crunch|sit[- ]?up|plank|leg raise|knee raise|\babs?\b|russian twist|ab wheel|rollout|hollow|v[- ]up|wood ?chop|oblique|pallof|twist/, 'abdominals', []],
   [/neck/, 'neck', []],
 ];
 
