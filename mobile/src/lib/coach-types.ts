@@ -1,6 +1,7 @@
-import type { AiInfo, AiModel } from './api';
 // Shapes returned by the server (mirrors server/src/cardio.ts, garmin.ts, coach.ts).
+import type { AiInfo, AiModel } from './api';
 import type { Goals, Profile } from './db';
+import type { ImportedWorkout } from './hevyCsv';
 import type { Units } from './units';
 
 export type Sport = 'running' | 'swimming' | 'cycling' | 'other';
@@ -49,6 +50,8 @@ export type CoachArea = 'gym' | 'cardio' | 'diet' | 'recovery';
 export type CoachRequest = {
   focus: CoachFocus;
   model: AiModel;
+  /** Recent workouts imported from a Hevy export (when Hevy's API isn't connected). */
+  gymWorkouts?: ImportedWorkout[];
   units: Units;
   goals: Goals;
   profile: Profile;

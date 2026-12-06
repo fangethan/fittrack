@@ -1,5 +1,6 @@
 import type { SQLiteDatabase } from 'expo-sqlite';
 
+import type { ImportedWorkout } from './hevyCsv';
 import type { Units } from './units';
 
 export type MealItem = {
@@ -96,7 +97,57 @@ export async function migrate(db: SQLiteDatabase) {
       use_count INTEGER NOT NULL DEFAULT 0,
       updated_at TEXT NOT NULL
     );
+    -- Workouts imported from a Hevy CSV export (for people without Hevy Pro's API).
+    CREATE TABLE IF NOT EXISTS gym_workouts (
+      id TEXT PRIMARY KEY,
+      start_time TEXT NOT NULL,
+      data_json TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS gym_workouts_start ON gym_workouts (start_time);
   `);
+}
+
+// ---------- Imported gym workouts (Hevy CSV) ----------
+
+/**
+ * Saves imported workouts. Re-importing a newer export only adds what's new; workouts already
+ * stored are replaced (in case they were edited in Hevy). Returns how many were new.
+ */
+export async function importGymWorkouts(db: SQLiteDatabase, workouts: ImportedWorkout[]): Promise<{ added: number; updated: number }> {
+  let added = 0;
+  let updated = 0;
+  await db.withTransactionAsync(async () => {
+    for (const w of workouts) {
+      const existing = await db.getFirstAsync<{ id: string }>('SELECT id FROM gym_workouts WHERE id = ?', w.id);
+      await db.runAsync('INSERT OR REPLACE INTO gym_workouts (id, start_time, data_json) VALUES (?, ?, ?)', w.id, w.start_time, JSON.stringify(w));
+      if (existing) updated++;
+      else added++;
+    }
+  });
+  await setKV(db, 'gymImportedAt', new Date().toISOString());
+  return { added, updated };
+}
+
+/** Imported workouts that started on or after `since`, newest first. */
+export async function gymWorkoutsSince(db: SQLiteDatabase, since: Date): Promise<ImportedWorkout[]> {
+  const rows = await db.getAllAsync<{ data_json: string }>(
+    'SELECT data_json FROM gym_workouts WHERE start_time >= ? ORDER BY start_time DESC',
+    since.toISOString(),
+  );
+  return rows.map((r) => JSON.parse(r.data_json) as ImportedWorkout);
+}
+
+export type GymImportInfo = { count: number; first: string | null; last: string | null; importedAt: string | null };
+export async function gymImportInfo(db: SQLiteDatabase): Promise<GymImportInfo> {
+  const r = await db.getFirstAsync<{ n: number; first: string | null; last: string | null }>(
+    'SELECT COUNT(*) AS n, MIN(start_time) AS first, MAX(start_time) AS last FROM gym_workouts',
+  );
+  return { count: r?.n ?? 0, first: r?.first ?? null, last: r?.last ?? null, importedAt: await getKV<string>(db, 'gymImportedAt') };
+}
+
+export async function clearGymWorkouts(db: SQLiteDatabase) {
+  await db.runAsync('DELETE FROM gym_workouts');
+  await setKV(db, 'gymImportedAt', null);
 }
 
 // ---------- Meals ----------

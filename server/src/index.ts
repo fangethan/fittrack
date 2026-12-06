@@ -8,7 +8,8 @@ import { summarizeCardio } from './cardio.js';
 import { aiEnabled, flashExhaustedUntil, QuotaError, RefusedError } from './ai.js';
 import { coach, CoachRequest } from './coach.js';
 import { GarminClient, GarminError } from './garmin.js';
-import { HevyClient, HevyError } from './hevy.js';
+import { HevyClient, HevyError, type HevyWorkout } from './hevy.js';
+import { ImportedWorkouts, summarizeImported } from './imported.js';
 import { analyzeMealPhoto, estimateMealText, SavedFood } from './meals.js';
 import { summarize } from './training.js';
 
@@ -120,6 +121,20 @@ app.get('/v1/training/summary', async (c) => {
   }
 });
 
+/** Gym stats from workouts the phone imported from a Hevy CSV export (no Hevy Pro needed). */
+const ImportedSummaryBody = z.object({
+  workouts: ImportedWorkouts,
+  weeks: z.number().int().min(4).max(26).default(8),
+  tzOffset: z.number().int().min(-840).max(840).default(0),
+});
+
+app.post('/v1/training/summary-imported', bodyLimit({ maxSize: 4 * 1024 * 1024 }), async (c) => {
+  const parsed = ImportedSummaryBody.safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) return c.json({ error: 'Invalid request body', issues: parsed.error.issues.slice(0, 5) }, 400);
+  const { workouts, weeks, tzOffset } = parsed.data;
+  return c.json(summarizeImported(workouts as HevyWorkout[], { now: new Date(), weeks, tzOffsetMin: tzOffset }));
+});
+
 // ---------- Cardio + recovery (Garmin) ----------
 
 async function cardioSummary(weeks: number, tzOffset: number) {
@@ -186,7 +201,7 @@ app.get('/v1/garmin/weights', async (c) => {
 
 // ---------- AI coach ----------
 
-app.post('/v1/coach', bodyLimit({ maxSize: 1024 * 1024 }), async (c) => {
+app.post('/v1/coach', bodyLimit({ maxSize: 4 * 1024 * 1024 }), async (c) => {
   const parsed = CoachRequest.safeParse(await c.req.json().catch(() => null));
   if (!parsed.success) return c.json({ error: 'Invalid request body', issues: parsed.error.issues.slice(0, 5) }, 400);
   const req = parsed.data;
@@ -198,7 +213,13 @@ app.post('/v1/coach', bodyLimit({ maxSize: 1024 * 1024 }), async (c) => {
         return null;
       });
     const [training, cardio, wellness] = await Promise.all([
-      req.focus === 'cardio' || req.focus === 'diet' ? null : soft(trainingSummary(8, req.tzOffset)),
+      req.focus === 'cardio' || req.focus === 'diet'
+        ? null
+        : hevy
+          ? soft(trainingSummary(8, req.tzOffset))
+          : req.gymWorkouts?.length
+            ? summarizeImported(req.gymWorkouts as HevyWorkout[], { now: new Date(), weeks: 8, tzOffsetMin: req.tzOffset })
+            : null,
       req.focus === 'gym' || req.focus === 'diet' ? null : soft(cardioSummary(8, req.tzOffset)),
       garmin ? soft(garmin.wellness(localDate(req.tzOffset, 28), localDate(req.tzOffset))) : null,
     ]);

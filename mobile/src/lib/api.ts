@@ -1,5 +1,6 @@
 import type { CardioSummary, CoachReport, CoachRequest, Wellness } from './coach-types';
 import type { AiModel, MealItem, SavedFood } from './db';
+import type { ImportedWorkout } from './hevyCsv';
 import type { TrainingSummary } from './training';
 
 const API_URL = process.env.EXPO_PUBLIC_API_URL ?? 'http://localhost:8787';
@@ -32,7 +33,7 @@ async function call<T>(path: string, init?: { method?: string; body?: unknown })
 
 export type { AiModel };
 /** Which model answered; `flashBackAt` is when Flash's quota returns if it's used up. */
-export type AiInfo = { model: AiModel; fellBack: boolean; flashBackAt: number | null };
+export type AiInfo = { model: AiModel; fellBack: boolean; fallbackReason?: 'quota' | 'slow' | null; flashBackAt: number | null };
 export const MODEL_LABEL: Record<AiModel, string> = { flash: 'Gemini Flash', 'flash-lite': 'Gemini Flash-Lite' };
 
 export const fmtTime = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
@@ -40,6 +41,7 @@ export const fmtTime = (ms: number) => new Date(ms).toLocaleTimeString([], { hou
 /** One line saying which model answered, e.g. after Flash ran out for the day. */
 export function aiNote(ai: AiInfo | undefined): string | null {
   if (!ai) return null;
+  if (ai.fellBack && ai.fallbackReason === 'slow') return `Answered by ${MODEL_LABEL[ai.model]}: Flash was busy or too slow just now.`;
   if (ai.fellBack)
     return `Answered by ${MODEL_LABEL[ai.model]}: Flash's free daily limit is used up${ai.flashBackAt ? ` until ${fmtTime(ai.flashBackAt)}` : ' for now'}.`;
   return `Answered by ${MODEL_LABEL[ai.model]}.`;
@@ -54,6 +56,9 @@ export const estimateMealText = (text: string, savedFoods: SavedFood[], model: A
   call<MealAnalysis>('/v1/meals/estimate-text', { method: 'POST', body: { text, savedFoods, model } });
 
 export const fetchTrainingSummary = (weeks = 8) => call<TrainingSummary>(`/v1/training/summary?weeks=${weeks}&tzOffset=${tzOffset()}`);
+/** Gym stats from workouts imported from a Hevy export (sent from the phone; nothing is stored on the server). */
+export const fetchImportedSummary = (workouts: ImportedWorkout[], weeks = 8) =>
+  call<TrainingSummary>('/v1/training/summary-imported', { method: 'POST', body: { workouts, weeks, tzOffset: tzOffset() } });
 export const fetchCardioSummary = (weeks = 8) => call<CardioSummary>(`/v1/cardio/summary?weeks=${weeks}&tzOffset=${tzOffset()}`);
 export const fetchGarminDaily = (days: number) => call<Wellness['days']>(`/v1/garmin/daily?days=${days}&tzOffset=${tzOffset()}`);
 export const fetchGarminWeights = (days: number) =>

@@ -26,7 +26,7 @@ export class QuotaError extends Error {
   }
 }
 
-export type GenerateRequest = { model: string; system: string; input: Part[]; schema: Record<string, unknown>; effort: Effort };
+export type GenerateRequest = { model: string; system: string; input: Part[]; schema: Record<string, unknown>; effort: Effort; timeoutMs: number; signal?: AbortSignal };
 /** Returns the model's text output, or null when it gave none. */
 export type Generate = (req: GenerateRequest) => Promise<string | null>;
 
@@ -36,10 +36,17 @@ const geminiGenerate: Generate = async (req) => {
   const res = await client.interactions.create({
     model: req.model,
     system_instruction: req.system,
-    input: req.input,
+    // The stable (v1) API takes a list of steps; raw content parts are only accepted on v1beta.
+    input: [{ type: 'user_input', content: req.input }],
     response_format: { type: 'text', mime_type: 'application/json', schema: req.schema },
     generation_config: { thinking_level: req.effort },
     store: false, // don't keep meals and health data on Google's side
+  }, {
+    signal: req.signal, // cancels the request (and any SDK retry) when our deadline passes
+    // The SDK retries 429s with backoff by default, which can stall a request for minutes and hides
+    // "quota used up" from the fallback below. Only retry server hiccups, once, quickly.
+    retry_codes: ['5XX'],
+    retries: { strategy: 'attempt-count-backoff', maxRetries: 1, backoff: { initialInterval: 500, maxInterval: 1000, maxElapsedTime: 3000 }, retryConnectionErrors: true },
   });
   return res.output_text?.trim() || null;
 };
@@ -77,6 +84,36 @@ function errorText(e: unknown): string {
   const extra = (e as { error?: unknown; body?: unknown }).error ?? (e as { body?: unknown }).body;
   return `${e.message} ${extra ? JSON.stringify(extra) : ''}`;
 }
+/** Phones give up on a request after about 60 s, so the whole AI call (Flash, then maybe Flash-Lite) must fit in this. */
+export const TOTAL_BUDGET_MS = 55_000;
+/**
+ * How long Flash gets before Flash-Lite takes over (Flash's free tier can be overloaded at busy times).
+ * Typed meals are quick when Flash is healthy; photos and coaching (more thinking) get longer.
+ */
+export const FLASH_TIMEOUT_MS: Record<Effort, number> = { low: 15_000, medium: 25_000, high: 35_000 };
+const isTimeout = (e: unknown) => e instanceof Error && (/timeout|abort/i.test(e.name) || /timed? ?out|aborted/i.test(e.message));
+
+class DeadlineError extends Error {
+  name = 'TimeoutError';
+}
+/** Run a model call with a hard deadline: the call is cancelled and the promise rejects when time is up. */
+async function withDeadline<T>(ms: number, run: (signal: AbortSignal) => Promise<T>): Promise<T> {
+  const ac = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const deadline = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      ac.abort();
+      reject(new DeadlineError(`Timed out after ${ms} ms`));
+    }, Math.max(1, ms));
+  });
+  try {
+    return await Promise.race([run(ac.signal), deadline]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+/** Google is overloaded or had a hiccup ("high demand", 500/503/504). */
+const isBusy = (e: unknown) => [500, 503, 504].includes((e as { status?: number })?.status ?? 0) || /high demand|overloaded|UNAVAILABLE/i.test(errorText(e));
 const isQuota = (e: unknown) => (e as { status?: number })?.status === 429 || /RESOURCE_EXHAUSTED/.test(errorText(e));
 /** Daily quota (vs. the per-minute one, which clears within a minute). */
 const isDaily = (e: unknown) => /PerDay|per day|daily/i.test(errorText(e));
@@ -89,7 +126,8 @@ export function resetQuotaState() {
 }
 
 /** `flashBackAt`: when Flash's daily quota returns, if it's currently used up. */
-export type AiResult = { data: unknown; model: ModelPref; fellBack: boolean; flashBackAt: number | null };
+export type FallbackReason = 'quota' | 'slow' | null;
+export type AiResult = { data: unknown; model: ModelPref; fellBack: boolean; fallbackReason: FallbackReason; flashBackAt: number | null };
 
 export async function structuredCall(opts: {
   system: string;
@@ -98,16 +136,34 @@ export async function structuredCall(opts: {
   effort: Effort;
   prefer: ModelPref;
 }): Promise<AiResult> {
-  const order: ModelPref[] = opts.prefer === 'flash' && Date.now() >= flashOutUntil ? ['flash', 'flash-lite'] : ['flash-lite'];
+  const start = Date.now();
+  const flashOut = opts.prefer === 'flash' && Date.now() < flashOutUntil;
+  const order: ModelPref[] = opts.prefer === 'flash' && !flashOut ? ['flash', 'flash-lite'] : ['flash-lite'];
+  let reason: FallbackReason = flashOut ? 'quota' : null;
   for (const model of order) {
     let text: string | null;
+    const left = TOTAL_BUDGET_MS - (Date.now() - start);
+    const timeoutMs = model === 'flash' && order.length > 1 ? Math.min(FLASH_TIMEOUT_MS[opts.effort], left) : left;
     try {
-      text = await generate({ model: MODEL_IDS[model], system: opts.system, input: opts.input, schema: opts.schema, effort: opts.effort });
+      text = await withDeadline(timeoutMs, (signal) =>
+        generate({ model: MODEL_IDS[model], system: opts.system, input: opts.input, schema: opts.schema, effort: opts.effort, timeoutMs, signal }),
+      );
     } catch (e) {
+      if (isTimeout(e) || isBusy(e)) {
+        if (model === 'flash' && order.length > 1) {
+          reason = 'slow';
+          continue; // Flash is slow or overloaded right now: let Flash-Lite answer this one
+        }
+        throw new QuotaError(
+          isBusy(e) ? 'Google Gemini is busy right now. Try again in a moment.' : 'The AI took too long to answer. Try again in a moment.',
+          null,
+        );
+      }
       if (!isQuota(e)) throw e;
       const daily = isDaily(e);
       if (model === 'flash') {
         if (daily) flashOutUntil = nextPacificMidnight();
+        reason = 'quota';
         continue; // per-minute or daily: this request goes to Flash-Lite
       }
       throw new QuotaError(
@@ -118,7 +174,8 @@ export async function structuredCall(opts: {
       );
     }
     if (!text) throw new RefusedError('The AI returned no answer for this (it may have been blocked). Try again or enter it manually.');
-    return { data: JSON.parse(text), model, fellBack: opts.prefer === 'flash' && model !== 'flash', flashBackAt: flashExhaustedUntil() };
+    const fellBack = opts.prefer === 'flash' && model !== 'flash';
+    return { data: JSON.parse(text), model, fellBack, fallbackReason: fellBack ? reason : null, flashBackAt: flashExhaustedUntil() };
   }
   throw new Error('unreachable');
 }

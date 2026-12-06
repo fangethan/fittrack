@@ -3,6 +3,7 @@ import { z } from 'zod';
 import type { CardioSummary } from './cardio.js';
 import { structuredCall } from './ai.js';
 import type { Wellness } from './garmin.js';
+import { ImportedWorkouts } from './imported.js';
 import type { TrainingSummary } from './training.js';
 
 // ---------- What the app sends ----------
@@ -33,6 +34,8 @@ export const CoachRequest = z.object({
   focus: z.enum(['overall', 'gym', 'cardio', 'diet']),
   /** 'flash' falls back to Flash-Lite when Flash's free daily quota is used up. */
   model: z.enum(['flash', 'flash-lite']).default('flash'),
+  /** Recent workouts imported from a Hevy CSV export, used when Hevy's API isn't connected. */
+  gymWorkouts: ImportedWorkouts.optional(),
   units: z.enum(['kg', 'lb']),
   goals: Goals,
   profile: z.object({ age: z.number().nullable(), sex: z.enum(['male', 'female', 'other']).nullable(), heightCm: z.number().nullable() }),
@@ -144,5 +147,5 @@ export async function coach(req: CoachRequest, data: { training: TrainingSummary
     prefer: req.model,
     input: [{ type: 'text', text: `Here is my data. Coach me with focus: ${req.focus}.\n\n${JSON.stringify(payload)}` }],
   });
-  return { ...CoachReport.parse(out.data), ai: { model: out.model, fellBack: out.fellBack, flashBackAt: out.flashBackAt } };
+  return { ...CoachReport.parse(out.data), ai: { model: out.model, fellBack: out.fellBack, fallbackReason: out.fallbackReason, flashBackAt: out.flashBackAt } };
 }

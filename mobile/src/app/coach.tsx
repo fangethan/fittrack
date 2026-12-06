@@ -6,6 +6,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Button, Segmented } from '@/components/Button';
 import { aiNote, requestCoaching } from '@/lib/api';
+import { gymWorkoutsForCoach } from '@/lib/hevyImport';
 import type { CoachArea, CoachFocus, CoachReport, CoachStatus } from '@/lib/coach-types';
 import { loadEnergyData } from '@/lib/data';
 import { getCoachReport, saveCoachReport } from '@/lib/db';
@@ -43,6 +44,7 @@ export default function Coach() {
       const report = await requestCoaching({
         focus,
         model: d.settings.aiModel,
+        gymWorkouts: await gymWorkoutsForCoach(db),
         units: d.settings.units,
         goals: d.settings.goals,
         profile: d.settings.profile,

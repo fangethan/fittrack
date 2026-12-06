@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { structuredCall, type ModelPref } from './ai.js';
+import { structuredCall, type FallbackReason, type ModelPref } from './ai.js';
 
 const MealItem = z.object({
   name: z.string(),
@@ -70,7 +70,7 @@ const analysisSchema = {
 };
 
 /** Which model answered, and whether Flash was out of quota so Flash-Lite stepped in. */
-export type AiInfo = { model: ModelPref; fellBack: boolean; flashBackAt: number | null };
+export type AiInfo = { model: ModelPref; fellBack: boolean; fallbackReason: FallbackReason; flashBackAt: number | null };
 export type MealResult = MealAnalysis & { ai: AiInfo };
 
 const savedFoodsBlock = (foods: SavedFood[]) =>
@@ -101,7 +101,7 @@ ${SAVED_FOODS_RULES}`;
       { type: 'text', text: (hint ? `Details from the user: ${hint}` : 'Estimate this meal.') + savedFoodsBlock(savedFoods) },
     ],
   });
-  return { ...MealAnalysis.parse(out.data), ai: { model: out.model, fellBack: out.fellBack, flashBackAt: out.flashBackAt } };
+  return { ...MealAnalysis.parse(out.data), ai: { model: out.model, fellBack: out.fellBack, fallbackReason: out.fallbackReason, flashBackAt: out.flashBackAt } };
 }
 
 export async function estimateMealText(text: string, savedFoods: SavedFood[], prefer: ModelPref = 'flash'): Promise<MealResult> {
@@ -120,5 +120,5 @@ ${SAVED_FOODS_RULES}`;
     prefer,
     input: [{ type: 'text', text: `What I ate: ${text}${savedFoodsBlock(savedFoods)}` }],
   });
-  return { ...MealAnalysis.parse(out.data), ai: { model: out.model, fellBack: out.fellBack, flashBackAt: out.flashBackAt } };
+  return { ...MealAnalysis.parse(out.data), ai: { model: out.model, fellBack: out.fellBack, fallbackReason: out.fallbackReason, flashBackAt: out.flashBackAt } };
 }

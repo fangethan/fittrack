@@ -127,7 +127,7 @@ export default function SettingsScreen() {
             <>
               {line('AI (Google Gemini)', status.ai, 'Add GEMINI_API_KEY to server/.env for photo estimates, food descriptions and coaching (free key from aistudio.google.com).')}
               {line('Garmin Connect (direct)', status.garmin, 'Add GARMIN_API_KEY to server/.env (Garmin Connect web → Settings → Personal API Key).')}
-              {line('Hevy', status.hevy, 'Add HEVY_API_KEY to server/.env (needs Hevy Pro).')}
+              {line('Hevy (automatic sync)', status.hevy, 'Needs Hevy Pro (HEVY_API_KEY in server/.env). Without Pro, import your workouts from Training → Gym.')}
             </>
           ) : null}
           {health.enabled ? (

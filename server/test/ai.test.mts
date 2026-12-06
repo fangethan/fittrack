@@ -6,11 +6,14 @@ const assert = (c: boolean, m: string) => { if (!c) { console.error('FAIL', m); 
 const quota = (kind: 'day' | 'minute') =>
   Object.assign(new Error('429 RESOURCE_EXHAUSTED'), { status: 429, error: { details: [{ quotaId: kind === 'day' ? 'GenerateRequestsPerDayPerProjectPerModel-FreeTier' : 'GenerateRequestsPerMinutePerProjectPerModel-FreeTier' }] } });
 let calls: string[] = [];
-function fake(behaviour: Record<string, 'ok' | 'day' | 'minute' | 'empty'>) {
-  calls = [];
+let timeouts: number[] = [];
+function fake(behaviour: Record<string, 'ok' | 'day' | 'minute' | 'empty' | 'slow' | 'busy'>) {
+  calls = []; timeouts = [];
   setGenerator(async (r: GenerateRequest) => {
-    calls.push(r.model);
+    calls.push(r.model); timeouts.push(r.timeoutMs);
     const b = behaviour[r.model] ?? 'ok';
+    if (b === 'slow') throw Object.assign(new Error('Request timed out'), { name: 'RequestTimeoutError' });
+    if (b === 'busy') throw Object.assign(new Error('503 gemini-3.8-flash is currently experiencing high demand'), { status: 503 });
     if (b === 'day' || b === 'minute') throw quota(b);
     if (b === 'empty') return null;
     return JSON.stringify({ answer: r.model });
@@ -52,6 +55,54 @@ assert(err instanceof QuotaError && typeof (err as QuotaError).resetsAt === 'num
 fake({ [LITE]: 'minute' });
 err = null; try { await call('flash-lite'); } catch (e) { err = e; }
 assert(err instanceof QuotaError && (err as QuotaError).resetsAt === null && /minute/.test((err as Error).message), 'Flash-Lite per-minute limit: "wait a moment" error, no reset time');
+
+// 5b. Flash too slow -> Flash-Lite answers within the phone's time budget; Flash isn't marked out for the day
+resetQuotaState(); fake({ [FLASH]: 'slow' });
+r = await call('flash');
+assert(r.model === 'flash-lite' && r.fellBack && r.fallbackReason === 'slow', 'Flash too slow: Flash-Lite answers, reason "slow"');
+assert(timeouts[0] === 15_000 && timeouts[1] > 54_000 && timeouts[1] <= 55_000, 'typed meal: Flash gets 15 s; Flash-Lite gets the rest of the 55 s budget (Flash failed instantly here)');
+fake({});
+r = await call('flash');
+assert(r.model === 'flash', 'slowness is per request: next request tries Flash again');
+fake({ [LITE]: 'slow' });
+err = null; try { await call('flash-lite'); } catch (e) { err = e; }
+assert(err instanceof QuotaError && /too long/.test((err as Error).message), 'Flash-Lite too slow: "took too long" error');
+
+// Flash overloaded ("high demand" 503) -> Flash-Lite answers
+resetQuotaState(); fake({ [FLASH]: 'busy' });
+r = await call('flash');
+assert(r.model === 'flash-lite' && r.fallbackReason === 'slow', 'Flash overloaded (503): Flash-Lite answers');
+fake({ [LITE]: 'busy' });
+err = null; try { await call('flash-lite'); } catch (e) { err = e; }
+assert(err instanceof QuotaError && /busy/.test((err as Error).message), 'Flash-Lite overloaded: "Gemini is busy" error');
+
+// A Flash call that hangs is cut off at the deadline, and Flash-Lite still answers in time
+{
+  const ai = await import('../src/ai.ts');
+  resetQuotaState(); calls = [];
+  setGenerator(async (req) => {
+    calls.push(req.model);
+    if (req.model === FLASH) return new Promise<string>(() => {}); // never answers
+    return JSON.stringify({ ok: true });
+  });
+  const limits = ai.FLASH_TIMEOUT_MS;
+  const t0 = Date.now();
+  // Uses the real 15 s Flash deadline for a low-effort call, so this check takes ~15 s.
+  const res = await Promise.race([
+    structuredCall({ system: 's', input: [{ type: 'text', text: 'x' }], schema: {}, effort: 'low', prefer: 'flash' }),
+    new Promise<null>((r) => setTimeout(() => r(null), 20_000)),
+  ]);
+  const took = Date.now() - t0;
+  assert(limits.low === 15_000 && limits.medium === 25_000 && limits.high === 35_000, 'Flash limits: 15 s typed, 25 s photo, 35 s coaching');
+  assert(res !== null && (res as { model: string }).model === 'flash-lite' && took >= 14_500 && took < 17_000, `hung Flash is cut off at 15 s and Flash-Lite answers (took ${Math.round(took / 1000)} s)`);
+}
+
+// reasons on quota fallbacks
+resetQuotaState(); fake({ [FLASH]: 'day' });
+r = await call('flash');
+assert(r.fallbackReason === 'quota', 'quota fallback reports reason "quota"');
+r = await call('flash');
+assert(r.fallbackReason === 'quota', 'skipped Flash (already out) still reports "quota"');
 
 // 6. Empty answer
 resetQuotaState(); fake({ [FLASH]: 'empty' });
