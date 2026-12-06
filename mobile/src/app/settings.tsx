@@ -127,7 +127,7 @@ export default function SettingsScreen() {
             <>
               {line('AI (Google Gemini)', status.ai, 'Add GEMINI_API_KEY to server/.env for photo estimates, food descriptions and coaching (free key from aistudio.google.com).')}
               {line('Garmin Connect (direct)', status.garmin, 'Add GARMIN_API_KEY to server/.env (Garmin Connect web → Settings → Personal API Key).')}
-              {line('Hevy (automatic sync)', status.hevy, 'Needs Hevy Pro (HEVY_API_KEY in server/.env). Without Pro, import your workouts from Training → Gym.')}
+              {status.hevy ? line('Hevy (automatic sync)', true, '') : null}
             </>
           ) : null}
           {health.enabled ? (
@@ -139,12 +139,7 @@ export default function SettingsScreen() {
                 <Button small title={`Connect ${health.name}`} onPress={connectHealth} />
               </View>
             </>
-          ) : (
-            <Text style={{ color: t.muted, marginTop: 10, lineHeight: 19 }}>
-              Apple Health is off in this build (it needs a paid Apple Developer account). Weight and calories burned come from Garmin
-              instead.
-            </Text>
-          )}
+          ) : null}
         </Card>
       </ScrollView>
     </SafeAreaView>
