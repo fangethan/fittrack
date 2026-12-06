@@ -15,7 +15,7 @@ What each number means and why it's shown: [docs/metrics.md](docs/metrics.md).
 
 ```
 mobile/   Expo (React Native) app: SDK 58, Expo Router, expo-sqlite (meals, saved foods, goals stay on the phone)
-server/   Hono API that holds your API keys and calls Claude, Garmin and Hevy
+server/   Hono API that holds your API keys and calls Google Gemini, Garmin and Hevy
 ```
 
 ## Setup checklist
@@ -25,7 +25,7 @@ server/   Hono API that holds your API keys and calls Claude, Garmin and Hevy
 | Need | Cost | Why |
 |---|---|---|
 | **Free Apple Account** (iPhone) | Free | Signs the app onto your own iPhone. The app stops opening after **7 days**; plug in and rebuild to refresh it. |
-| **Anthropic API key** | Pay per use (a few cents per photo or coaching review) | Food estimates and coaching |
+| **Google Gemini API key** | Free tier (Flash ≈ 20 requests/day, Flash-Lite ≈ 500/day) | Food estimates and coaching. Optional: without it, log food manually. |
 | **Garmin Personal API key** | Free | Cardio, recovery, calories burned |
 | **Hevy Pro + API key** | Hevy subscription | Gym stats (optional) |
 | **Node.js 22.13 or newer** on your Mac | Free | Expo SDK 58 requires it (`node -v` to check) |
@@ -44,10 +44,15 @@ Fill in `.env`:
 
 | Key | Where to get it |
 |---|---|
-| `ANTHROPIC_API_KEY` | console.anthropic.com → API keys (add billing credit) |
+| `GEMINI_API_KEY` | [aistudio.google.com/apikey](https://aistudio.google.com/apikey) → Create API key (free tier). |
 | `APP_TOKEN` | Make one up: `openssl rand -hex 32` |
 | `GARMIN_API_KEY` | Garmin Connect **website** → Settings → [Personal API Key](https://connect.garmin.com/app/settings/personalApiToken) → Create Key. Shown once; it expires after the period you pick (max 1 year). |
 | `HEVY_API_KEY` | [developers.hevy.com/api-key](https://developers.hevy.com/api-key) |
+
+**AI model (Settings → AI model in the app):** *Flash* is more accurate but has a small free daily limit; when it runs out,
+FitTrack switches to *Flash-Lite* automatically until the quota resets at midnight US Pacific (evening in Australia).
+Pick *Flash-Lite* to always use the model with the bigger free limit. Free-tier limits are set by Google, change without
+notice, and are shown for your project at [aistudio.google.com](https://aistudio.google.com) (rate limits page).
 
 ### 2. App
 

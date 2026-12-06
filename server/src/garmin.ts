@@ -62,6 +62,32 @@ export type Wellness = {
   sleep: { date: string; hours: number; score: number | null }[];
 };
 
+/**
+ * Garmin answers the token request with the bare JWT as plain text. Also accept a JSON body
+ * ({access_token, expires_in}) in case that changes. Expiry comes from the JWT's `exp` claim.
+ */
+export function parseToken(raw: string): { value: string; expiresAt: number } {
+  const text = raw.trim();
+  let value = text.replace(/^"|"$/g, '');
+  let expiresIn: number | null = null;
+  if (text.startsWith('{')) {
+    const body = JSON.parse(text) as Record<string, unknown>;
+    value = String(body.access_token ?? body.accessToken ?? body.token ?? '');
+    if (body.expires_in ?? body.expiresIn) expiresIn = Number(body.expires_in ?? body.expiresIn);
+  }
+  if (!value) throw new GarminError('Garmin token response had no access token.', 502);
+  let expiresAt = Date.now() + (expiresIn ?? 24 * 3600) * 1000;
+  if (expiresIn === null) {
+    try {
+      const claims = JSON.parse(Buffer.from(value.split('.')[1], 'base64url').toString()) as { exp?: number };
+      if (claims.exp) expiresAt = claims.exp * 1000;
+    } catch {
+      // not a JWT: keep the 24h default
+    }
+  }
+  return { value, expiresAt };
+}
+
 export class GarminClient {
   private token: { value: string; expiresAt: number } | null = null;
   private cache = new Map<string, { at: number; data: unknown }>();
@@ -77,13 +103,8 @@ export class GarminClient {
     if (res.status === 401 || res.status === 403)
       throw new GarminError('Garmin rejected the personal API key. It may have expired; create a new one in Garmin Connect.', res.status);
     if (!res.ok) throw new GarminError(`Garmin token request failed: ${res.status}`, res.status);
-    // The docs don't show the response body, so accept the common OAuth2 field spellings.
-    const body = (await res.json()) as Record<string, unknown>;
-    const value = (body.access_token ?? body.accessToken ?? body.token) as string | undefined;
-    if (!value) throw new GarminError('Garmin token response had no access token.', 502);
-    const expiresIn = Number(body.expires_in ?? body.expiresIn ?? 24 * 3600);
-    this.token = { value, expiresAt: Date.now() + expiresIn * 1000 };
-    return value;
+    this.token = parseToken(await res.text());
+    return this.token.value;
   }
 
   private async get<T>(path: string, ttlMs = 5 * 60_000): Promise<T | null> {

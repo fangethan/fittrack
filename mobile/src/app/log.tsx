@@ -9,13 +9,13 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Button, Segmented } from '@/components/Button';
 import { FoodPicker } from '@/components/FoodPicker';
 import { MealEditor } from '@/components/MealEditor';
-import { analyzeMealPhoto, estimateMealText } from '@/lib/api';
-import { addMeal, foodToItem, listFoods, type MealItem } from '@/lib/db';
+import { aiNote, analyzeMealPhoto, estimateMealText, type AiInfo } from '@/lib/api';
+import { addMeal, foodToItem, getSettings, listFoods, type MealItem } from '@/lib/db';
 import { dayKey } from '@/lib/energy';
 import { Card, useTheme } from '@/lib/ui';
 
 type Mode = 'photo' | 'describe' | 'foods' | 'manual';
-type Draft = { label: string; items: MealItem[]; notes?: string; key: number };
+type Draft = { label: string; items: MealItem[]; notes?: string; ai?: AiInfo; key: number };
 
 const BLANK: MealItem = { name: '', portion: '', grams: 100, calories: 0, protein_g: 0, carbs_g: 0, fat_g: 0, saved_food_id: null };
 
@@ -65,7 +65,7 @@ export default function LogMeal() {
     if (!res.canceled) setPhoto(res.assets[0].uri);
   };
 
-  const run = async (f: () => Promise<{ label: string; items: MealItem[]; notes: string }>) => {
+  const run = async (f: () => Promise<{ label: string; items: MealItem[]; notes: string; ai?: AiInfo }>) => {
     setBusy(true);
     try {
       const r = await f();
@@ -84,10 +84,10 @@ export default function LogMeal() {
       const rendered = await ImageManipulator.manipulate(photo!).resize({ width: 1024 }).renderAsync();
       const img = await rendered.saveAsync({ format: SaveFormat.JPEG, compress: 0.7, base64: true });
       if (!img.base64) throw new Error('Could not encode photo');
-      return analyzeMealPhoto(img.base64, hint.trim() || undefined, await listFoods(db));
+      return analyzeMealPhoto(img.base64, hint.trim() || undefined, await listFoods(db), (await getSettings(db)).aiModel);
     });
 
-  const analyzeText = () => run(async () => estimateMealText(text.trim(), await listFoods(db)));
+  const analyzeText = () => run(async () => estimateMealText(text.trim(), await listFoods(db), (await getSettings(db)).aiModel));
 
   const save = async (label: string, items: MealItem[]) => {
     await addMeal(db, label, items, forDate ?? new Date());
@@ -180,6 +180,7 @@ export default function LogMeal() {
 
           {busy ? <ActivityIndicator style={{ marginVertical: 16 }} /> : null}
 
+          {draft?.ai ? <Text style={{ color: draft.ai.fellBack ? t.warn : t.muted, fontSize: 12, marginBottom: 8 }}>{aiNote(draft.ai)}</Text> : null}
           {draft ? (
             <MealEditor
               key={draft.key}

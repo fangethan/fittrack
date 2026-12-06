@@ -5,7 +5,7 @@ import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from 'react-nat
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Button, Segmented } from '@/components/Button';
-import { requestCoaching } from '@/lib/api';
+import { aiNote, requestCoaching } from '@/lib/api';
 import type { CoachArea, CoachFocus, CoachReport, CoachStatus } from '@/lib/coach-types';
 import { loadEnergyData } from '@/lib/data';
 import { getCoachReport, saveCoachReport } from '@/lib/db';
@@ -42,6 +42,7 @@ export default function Coach() {
       const d = await loadEnergyData(db, 28);
       const report = await requestCoaching({
         focus,
+        model: d.settings.aiModel,
         units: d.settings.units,
         goals: d.settings.goals,
         profile: d.settings.profile,
@@ -107,6 +108,7 @@ export default function Coach() {
                 {saved.focus[0].toUpperCase() + saved.focus.slice(1)} review ·{' '}
                 {new Date(saved.at).toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}
               </Text>
+              {rep.ai ? <Text style={{ color: rep.ai.fellBack ? t.warn : t.muted, fontSize: 12, marginTop: 4 }}>{aiNote(rep.ai)}</Text> : null}
             </Card>
 
             {rep.goal_progress.length ? (

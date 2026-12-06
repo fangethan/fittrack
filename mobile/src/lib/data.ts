@@ -49,7 +49,7 @@ export async function loadHistoryData(db: SQLiteDatabase, days: number) {
     mealsBetween(db, from, today),
     getSettings(db),
     health.isAvailable().catch(() => false),
-    fetchStatus().catch(() => ({ hevy: false, garmin: false })),
+    fetchStatus().catch(() => ({ hevy: false, garmin: false, ai: false })),
   ]);
 
   const burnByDay = new Map<string, number>();
@@ -94,7 +94,7 @@ export async function loadEnergyData(db: SQLiteDatabase, historyDays = 21): Prom
     mealsBetween(db, from, tomorrow),
     getSettings(db),
     health.isAvailable().catch(() => false),
-    fetchStatus().catch(() => ({ hevy: false, garmin: false })),
+    fetchStatus().catch(() => ({ hevy: false, garmin: false, ai: false })),
   ]);
 
   const [wellness, healthBurns, weights] = await Promise.all([

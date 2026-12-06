@@ -5,7 +5,7 @@ import { Alert, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Button, Segmented } from '@/components/Button';
-import { fetchStatus } from '@/lib/api';
+import { fetchStatus, fmtTime, type ServerStatus } from '@/lib/api';
 import { getSettings, saveSettings, type Settings } from '@/lib/db';
 import { health } from '@/lib/health';
 import { Card, useTheme } from '@/lib/ui';
@@ -17,12 +17,12 @@ export default function SettingsScreen() {
   const db = useSQLiteContext();
   const t = useTheme();
   const [s, setS] = useState<Settings | null>(null);
-  const [status, setStatus] = useState<{ hevy: boolean; garmin: boolean } | null | 'error'>(null);
+  const [status, setStatus] = useState<ServerStatus | null | 'error'>(null);
 
   useFocusEffect(
     useCallback(() => {
       getSettings(db).then(setS);
-      fetchStatus()
+      fetchStatus(true)
         .then(setStatus)
         .catch(() => setStatus('error'));
     }, [db]),
@@ -93,11 +93,39 @@ export default function SettingsScreen() {
           </Card>
         ) : null}
 
+        {s ? (
+          <Card title="AI model">
+            <Segmented
+              value={s.aiModel}
+              onChange={(aiModel) => {
+                const next = { ...s, aiModel };
+                setS(next);
+                saveSettings(db, next);
+              }}
+              options={[
+                { value: 'flash', label: 'Flash' },
+                { value: 'flash-lite', label: 'Flash-Lite' },
+              ]}
+            />
+            <Text style={{ color: t.muted, fontSize: 12, lineHeight: 17 }}>
+              {s.aiModel === 'flash'
+                ? "Gemini Flash is more accurate but has a small free daily limit (about 20 requests). When it's used up, FitTrack switches to Flash-Lite automatically until it resets."
+                : 'Gemini Flash-Lite has a much bigger free daily limit (about 500 requests) but is less accurate, especially for food photos.'}
+            </Text>
+            {status && status !== 'error' && status.flashExhaustedUntil && s.aiModel === 'flash' ? (
+              <Text style={{ color: t.warn, fontSize: 12, marginTop: 6 }}>
+                Flash is used up for today. Using Flash-Lite until {fmtTime(status.flashExhaustedUntil)}.
+              </Text>
+            ) : null}
+          </Card>
+        ) : null}
+
         <Card title="Connections">
           {status === 'error' ? (
             <Text style={{ color: t.bad, marginBottom: 8 }}>Can&apos;t reach the FitTrack server. Check EXPO_PUBLIC_API_URL and that it&apos;s running.</Text>
           ) : status ? (
             <>
+              {line('AI (Google Gemini)', status.ai, 'Add GEMINI_API_KEY to server/.env for photo estimates, food descriptions and coaching (free key from aistudio.google.com).')}
               {line('Garmin Connect (direct)', status.garmin, 'Add GARMIN_API_KEY to server/.env (Garmin Connect web → Settings → Personal API Key).')}
               {line('Hevy', status.hevy, 'Add HEVY_API_KEY to server/.env (needs Hevy Pro).')}
             </>

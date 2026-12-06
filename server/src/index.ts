@@ -1,12 +1,11 @@
-import Anthropic from '@anthropic-ai/sdk';
 import { serve } from '@hono/node-server';
-import { Hono, type Context } from 'hono';
+import { Hono, type Context, type MiddlewareHandler } from 'hono';
 import { bearerAuth } from 'hono/bearer-auth';
 import { bodyLimit } from 'hono/body-limit';
 import { z } from 'zod';
 
 import { summarizeCardio } from './cardio.js';
-import { RefusedError } from './claude.js';
+import { aiEnabled, flashExhaustedUntil, QuotaError, RefusedError } from './ai.js';
 import { coach, CoachRequest } from './coach.js';
 import { GarminClient, GarminError } from './garmin.js';
 import { HevyClient, HevyError } from './hevy.js';
@@ -15,7 +14,6 @@ import { summarize } from './training.js';
 
 const APP_TOKEN = process.env.APP_TOKEN;
 if (!APP_TOKEN) throw new Error('Set APP_TOKEN in server/.env (any long random string; the app sends it).');
-if (!process.env.ANTHROPIC_API_KEY) throw new Error('Set ANTHROPIC_API_KEY in server/.env.');
 
 const hevy = process.env.HEVY_API_KEY ? new HevyClient(process.env.HEVY_API_KEY) : null;
 const garmin = process.env.GARMIN_API_KEY ? new GarminClient(process.env.GARMIN_API_KEY) : null;
@@ -30,16 +28,25 @@ app.get('/health', (c) => c.json({ ok: true }));
 app.use('/v1/*', bearerAuth({ token: APP_TOKEN }));
 
 /** Which integrations the server has keys for, so the app knows what to show. */
-app.get('/v1/status', (c) => c.json({ hevy: !!hevy, garmin: !!garmin }));
+app.get('/v1/status', (c) => c.json({ hevy: !!hevy, garmin: !!garmin, ai: aiEnabled(), flashExhaustedUntil: flashExhaustedUntil() }));
+
+// AI features need GEMINI_API_KEY; everything else works without it.
+const NO_AI = 'AI is off: add GEMINI_API_KEY to server/.env to use photo estimates, food descriptions and coaching. You can still log food under Manual or My foods.';
+const requireAi: MiddlewareHandler = async (c, next) => (aiEnabled() ? next() : c.json({ error: NO_AI }, 503));
+app.use('/v1/meals/*', requireAi);
+app.use('/v1/coach', requireAi);
 
 function handleError(c: Context, e: unknown) {
   if (e instanceof RefusedError) return c.json({ error: e.message }, 422);
   if (e instanceof HevyError || e instanceof GarminError) return c.json({ error: e.message }, e.status === 429 ? 429 : 502);
-  if (e instanceof Anthropic.RateLimitError) return c.json({ error: 'AI rate limit hit, try again shortly.' }, 429);
-  if (e instanceof Anthropic.APIError) {
-    console.error('Anthropic API error', e.status, e.message);
-    return c.json({ error: 'Upstream AI error' }, 502);
+  if (e instanceof QuotaError) return c.json({ error: e.message, resetsAt: e.resetsAt }, 429);
+  const status = (e as { status?: unknown })?.status;
+  if (typeof status === 'number' && e instanceof Error && !(e instanceof z.ZodError)) {
+    console.error('Gemini API error', status, e.message);
+    if (status === 400 || status === 403) return c.json({ error: 'Gemini rejected the request. Check GEMINI_API_KEY in server/.env.' }, 502);
+    return c.json({ error: 'Upstream AI error, try again.' }, 502);
   }
+  if (e instanceof SyntaxError) return c.json({ error: 'AI returned an unexpected format, try again.' }, 502);
   if (e instanceof z.ZodError) {
     console.error('Unexpected AI output shape', e.issues);
     return c.json({ error: 'AI returned an unexpected format, try again.' }, 502);
@@ -55,26 +62,31 @@ const AnalyzeBody = z.object({
   mediaType: z.enum(['image/jpeg', 'image/png', 'image/webp']).default('image/jpeg'),
   hint: z.string().max(500).optional(),
   savedFoods: z.array(SavedFood).max(500).default([]),
+  model: z.enum(['flash', 'flash-lite']).default('flash'),
 });
 
 app.post('/v1/meals/analyze', bodyLimit({ maxSize: 8 * 1024 * 1024 }), async (c) => {
   const parsed = AnalyzeBody.safeParse(await c.req.json().catch(() => null));
   if (!parsed.success) return c.json({ error: 'Invalid request body' }, 400);
-  const { imageBase64, mediaType, hint, savedFoods } = parsed.data;
+  const { imageBase64, mediaType, hint, savedFoods, model } = parsed.data;
   try {
-    return c.json(await analyzeMealPhoto(imageBase64, mediaType, hint, savedFoods));
+    return c.json(await analyzeMealPhoto(imageBase64, mediaType, hint, savedFoods, model));
   } catch (e) {
     return handleError(c, e);
   }
 });
 
-const TextBody = z.object({ text: z.string().min(2).max(1000), savedFoods: z.array(SavedFood).max(500).default([]) });
+const TextBody = z.object({
+  text: z.string().min(2).max(1000),
+  savedFoods: z.array(SavedFood).max(500).default([]),
+  model: z.enum(['flash', 'flash-lite']).default('flash'),
+});
 
 app.post('/v1/meals/estimate-text', bodyLimit({ maxSize: 512 * 1024 }), async (c) => {
   const parsed = TextBody.safeParse(await c.req.json().catch(() => null));
   if (!parsed.success) return c.json({ error: 'Invalid request body' }, 400);
   try {
-    return c.json(await estimateMealText(parsed.data.text, parsed.data.savedFoods));
+    return c.json(await estimateMealText(parsed.data.text, parsed.data.savedFoods, parsed.data.model));
   } catch (e) {
     return handleError(c, e);
   }
@@ -199,5 +211,5 @@ app.post('/v1/coach', bodyLimit({ maxSize: 1024 * 1024 }), async (c) => {
 const port = Number(process.env.PORT ?? 8787);
 // 0.0.0.0 so a phone on the same Wi-Fi can reach your laptop during development.
 serve({ fetch: app.fetch, port, hostname: '0.0.0.0' }, (info) => {
-  console.log(`fittrack server listening on http://localhost:${info.port} (hevy: ${!!hevy}, garmin: ${!!garmin})`);
+  console.log(`fittrack server listening on http://localhost:${info.port} (ai: ${aiEnabled()}, hevy: ${!!hevy}, garmin: ${!!garmin})`);
 });

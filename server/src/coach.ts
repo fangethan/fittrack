@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 import type { CardioSummary } from './cardio.js';
-import { structuredCall } from './claude.js';
+import { structuredCall } from './ai.js';
 import type { Wellness } from './garmin.js';
 import type { TrainingSummary } from './training.js';
 
@@ -31,6 +31,8 @@ export type Goals = z.infer<typeof Goals>;
 
 export const CoachRequest = z.object({
   focus: z.enum(['overall', 'gym', 'cardio', 'diet']),
+  /** 'flash' falls back to Flash-Lite when Flash's free daily quota is used up. */
+  model: z.enum(['flash', 'flash-lite']).default('flash'),
   units: z.enum(['kg', 'lb']),
   goals: Goals,
   profile: z.object({ age: z.number().nullable(), sex: z.enum(['male', 'female', 'other']).nullable(), heightCm: z.number().nullable() }),
@@ -139,7 +141,8 @@ export async function coach(req: CoachRequest, data: { training: TrainingSummary
     system: SYSTEM,
     schema: reportSchema,
     effort: 'high',
-    content: [{ type: 'text', text: `Here is my data. Coach me with focus: ${req.focus}.\n\n${JSON.stringify(payload)}` }],
+    prefer: req.model,
+    input: [{ type: 'text', text: `Here is my data. Coach me with focus: ${req.focus}.\n\n${JSON.stringify(payload)}` }],
   });
-  return CoachReport.parse(out);
+  return { ...CoachReport.parse(out.data), ai: { model: out.model, fellBack: out.fellBack, flashBackAt: out.flashBackAt } };
 }

@@ -1,3 +1,4 @@
+import type { AiInfo, AiModel } from './api';
 // Shapes returned by the server (mirrors server/src/cardio.ts, garmin.ts, coach.ts).
 import type { Goals, Profile } from './db';
 import type { Units } from './units';
@@ -47,6 +48,7 @@ export type CoachArea = 'gym' | 'cardio' | 'diet' | 'recovery';
 
 export type CoachRequest = {
   focus: CoachFocus;
+  model: AiModel;
   units: Units;
   goals: Goals;
   profile: Profile;
@@ -66,4 +68,6 @@ export type CoachReport = {
   actions: { area: CoachArea; action: string; why: string }[];
   plan_adjustments: { area: CoachArea; current: string; suggested: string; reason: string }[];
   data_gaps: string[];
+  /** Which model wrote it (missing on reports saved before Gemini). */
+  ai?: AiInfo;
 };

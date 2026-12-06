@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { structuredCall } from './claude.js';
+import { structuredCall, type ModelPref } from './ai.js';
 
 const MealItem = z.object({
   name: z.string(),
@@ -58,7 +58,7 @@ const itemSchema = {
     protein_g: { type: 'number' },
     carbs_g: { type: 'number' },
     fat_g: { type: 'number' },
-    saved_food_id: { anyOf: [{ type: 'string' }, { type: 'null' }] },
+    saved_food_id: { type: ['string', 'null'] },
   },
 };
 
@@ -69,6 +69,10 @@ const analysisSchema = {
   properties: { label: { type: 'string' }, items: { type: 'array', items: itemSchema }, notes: { type: 'string' } },
 };
 
+/** Which model answered, and whether Flash was out of quota so Flash-Lite stepped in. */
+export type AiInfo = { model: ModelPref; fellBack: boolean; flashBackAt: number | null };
+export type MealResult = MealAnalysis & { ai: AiInfo };
+
 const savedFoodsBlock = (foods: SavedFood[]) =>
   foods.length ? `\n\nSaved foods (JSON):\n${JSON.stringify(foods.slice(0, 300))}` : '';
 
@@ -77,7 +81,8 @@ export async function analyzeMealPhoto(
   mediaType: 'image/jpeg' | 'image/png' | 'image/webp',
   hint: string | undefined,
   savedFoods: SavedFood[],
-): Promise<MealAnalysis> {
+  prefer: ModelPref = 'flash',
+): Promise<MealResult> {
   const system = `You estimate the nutrition of meals from photos for a calorie-tracking app.
 
 Judge portion size from visual cues: plate and bowl size (a standard dinner plate is ~26 cm), utensils, hands, packaging.
@@ -90,15 +95,16 @@ ${SAVED_FOODS_RULES}`;
     system,
     schema: analysisSchema,
     effort: 'medium',
-    content: [
-      { type: 'image', source: { type: 'base64', media_type: mediaType, data: imageBase64 } },
+    prefer,
+    input: [
+      { type: 'image', data: imageBase64, mime_type: mediaType },
       { type: 'text', text: (hint ? `Details from the user: ${hint}` : 'Estimate this meal.') + savedFoodsBlock(savedFoods) },
     ],
   });
-  return MealAnalysis.parse(out);
+  return { ...MealAnalysis.parse(out.data), ai: { model: out.model, fellBack: out.fellBack, flashBackAt: out.flashBackAt } };
 }
 
-export async function estimateMealText(text: string, savedFoods: SavedFood[]): Promise<MealAnalysis> {
+export async function estimateMealText(text: string, savedFoods: SavedFood[], prefer: ModelPref = 'flash'): Promise<MealResult> {
   const system = `You estimate the nutrition of meals that users describe in words, for a calorie-tracking app.
 
 If the user gives an amount (grams, cups, pieces, "large"), use it. Otherwise assume a typical single serving.
@@ -111,7 +117,8 @@ ${SAVED_FOODS_RULES}`;
     system,
     schema: analysisSchema,
     effort: 'low',
-    content: [{ type: 'text', text: `What I ate: ${text}${savedFoodsBlock(savedFoods)}` }],
+    prefer,
+    input: [{ type: 'text', text: `What I ate: ${text}${savedFoodsBlock(savedFoods)}` }],
   });
-  return MealAnalysis.parse(out);
+  return { ...MealAnalysis.parse(out.data), ai: { model: out.model, fellBack: out.fellBack, flashBackAt: out.flashBackAt } };
 }

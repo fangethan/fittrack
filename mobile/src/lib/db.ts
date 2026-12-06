@@ -52,10 +52,13 @@ export type Goals = {
 
 export type Profile = { age: number | null; sex: 'male' | 'female' | 'other' | null; heightCm: number | null };
 
-export type Settings = { units: Units; goals: Goals; profile: Profile };
+/** 'flash' falls back to Flash-Lite once Flash's free daily quota is used up. */
+export type AiModel = 'flash' | 'flash-lite';
+export type Settings = { units: Units; goals: Goals; profile: Profile; aiModel: AiModel };
 
 export const DEFAULT_SETTINGS: Settings = {
   units: 'kg',
+  aiModel: 'flash',
   goals: {
     body: { goal: 'lose', targetDelta: 500, targetWeightKg: null, targetDate: null },
     diet: { proteinPerKg: 1.8, notes: '' },
@@ -254,6 +257,7 @@ export async function getSettings(db: SQLiteDatabase): Promise<Settings> {
   const g = raw.goals;
   return {
     units: raw.units ?? d.units,
+    aiModel: raw.aiModel ?? d.aiModel,
     profile: { ...d.profile, ...raw.profile },
     goals: {
       // Older versions stored goal/targetDelta at the top level.

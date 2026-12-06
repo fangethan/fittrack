@@ -30,7 +30,9 @@ export function Stat({ label, value, color }: { label: string; value: string; co
   const t = useTheme();
   return (
     <View style={styles.stat}>
-      <Text style={[styles.statValue, { color: color ?? t.text }]}>{value}</Text>
+      <Text style={[styles.statValue, { color: color ?? t.text }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.6}>
+        {value}
+      </Text>
       <Text style={[styles.statLabel, { color: t.muted }]}>{label}</Text>
     </View>
   );

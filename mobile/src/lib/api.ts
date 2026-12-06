@@ -1,9 +1,9 @@
 import type { CardioSummary, CoachReport, CoachRequest, Wellness } from './coach-types';
-import type { MealItem, SavedFood } from './db';
+import type { AiModel, MealItem, SavedFood } from './db';
 import type { TrainingSummary } from './training';
 
 const API_URL = process.env.EXPO_PUBLIC_API_URL ?? 'http://localhost:8787';
-// Shared secret so random people can't spend your Claude credits through the server.
+// Shared secret so random people can't use up your AI quota or read your data through the server.
 // It ships inside the app bundle, so it's fine for a personal build, not for a public release.
 const APP_TOKEN = process.env.EXPO_PUBLIC_APP_TOKEN ?? '';
 
@@ -21,20 +21,37 @@ async function call<T>(path: string, init?: { method?: string; body?: unknown })
   if (!res.ok) {
     let msg = `Request failed (${res.status})`;
     try {
-      msg = (await res.json()).error ?? msg;
+      const body = (await res.json()) as { error?: string; resetsAt?: number | null };
+      msg = body.error ?? msg;
+      if (body.resetsAt) msg += ` It comes back at ${fmtTime(body.resetsAt)}.`;
     } catch {}
     throw new Error(msg);
   }
   return res.json();
 }
 
-export type MealAnalysis = { label: string; items: MealItem[]; notes: string };
+export type { AiModel };
+/** Which model answered; `flashBackAt` is when Flash's quota returns if it's used up. */
+export type AiInfo = { model: AiModel; fellBack: boolean; flashBackAt: number | null };
+export const MODEL_LABEL: Record<AiModel, string> = { flash: 'Gemini Flash', 'flash-lite': 'Gemini Flash-Lite' };
 
-export const analyzeMealPhoto = (imageBase64: string, hint: string | undefined, savedFoods: SavedFood[]) =>
-  call<MealAnalysis>('/v1/meals/analyze', { method: 'POST', body: { imageBase64, mediaType: 'image/jpeg', hint, savedFoods } });
+export const fmtTime = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 
-export const estimateMealText = (text: string, savedFoods: SavedFood[]) =>
-  call<MealAnalysis>('/v1/meals/estimate-text', { method: 'POST', body: { text, savedFoods } });
+/** One line saying which model answered, e.g. after Flash ran out for the day. */
+export function aiNote(ai: AiInfo | undefined): string | null {
+  if (!ai) return null;
+  if (ai.fellBack)
+    return `Answered by ${MODEL_LABEL[ai.model]}: Flash's free daily limit is used up${ai.flashBackAt ? ` until ${fmtTime(ai.flashBackAt)}` : ' for now'}.`;
+  return `Answered by ${MODEL_LABEL[ai.model]}.`;
+}
+
+export type MealAnalysis = { label: string; items: MealItem[]; notes: string; ai?: AiInfo };
+
+export const analyzeMealPhoto = (imageBase64: string, hint: string | undefined, savedFoods: SavedFood[], model: AiModel) =>
+  call<MealAnalysis>('/v1/meals/analyze', { method: 'POST', body: { imageBase64, mediaType: 'image/jpeg', hint, savedFoods, model } });
+
+export const estimateMealText = (text: string, savedFoods: SavedFood[], model: AiModel) =>
+  call<MealAnalysis>('/v1/meals/estimate-text', { method: 'POST', body: { text, savedFoods, model } });
 
 export const fetchTrainingSummary = (weeks = 8) => call<TrainingSummary>(`/v1/training/summary?weeks=${weeks}&tzOffset=${tzOffset()}`);
 export const fetchCardioSummary = (weeks = 8) => call<CardioSummary>(`/v1/cardio/summary?weeks=${weeks}&tzOffset=${tzOffset()}`);
@@ -43,10 +60,12 @@ export const fetchGarminWeights = (days: number) =>
   call<{ date: string; kg: number }[]>(`/v1/garmin/weights?days=${Math.min(days, 366)}&tzOffset=${tzOffset()}`);
 export const fetchWellness = (days = 21) => call<Wellness>(`/v1/garmin/wellness?days=${days}&tzOffset=${tzOffset()}`);
 
-let statusCache: Promise<{ hevy: boolean; garmin: boolean }> | null = null;
-/** Which integrations the server has keys for. Cached; a failed check is retried next time. */
-export function fetchStatus() {
-  statusCache ??= call<{ hevy: boolean; garmin: boolean }>('/v1/status').catch((e) => {
+export type ServerStatus = { hevy: boolean; garmin: boolean; ai: boolean; flashExhaustedUntil?: number | null };
+let statusCache: Promise<ServerStatus> | null = null;
+/** Which integrations the server has keys for. Cached (pass `fresh` to re-check); a failed check is retried next time. */
+export function fetchStatus(fresh = false) {
+  if (fresh) statusCache = null;
+  statusCache ??= call<ServerStatus>('/v1/status').catch((e) => {
     statusCache = null;
     throw e;
   });

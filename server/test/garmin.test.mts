@@ -1,5 +1,5 @@
 import { summarizeCardio, sportOf } from '../src/cardio.ts';
-import { GarminClient } from '../src/garmin.ts';
+import { GarminClient, parseToken } from '../src/garmin.ts';
 const assert = (c: boolean, m: string) => { if (!c) { console.error('FAIL', m); process.exitCode = 1; } else console.log('ok  ', m); };
 const DAY = 86_400_000;
 const now = new Date('2026-12-05T18:00:00Z'); // Sat; tzOffset 300 => local Sat 13:00
@@ -33,6 +33,19 @@ assert(Math.abs(swim.pace.recent! - (125 - 6)) < 2.5, `swim pace per 100m ~${swi
 assert(s.rampRatio !== null && s.rampRatio > 0.6 && s.rampRatio < 1.3, `steady load ramp ${s.rampRatio}`);
 assert(s.recent[0].start > s.recent[1].start && s.recent.length === 12, 'recent sessions newest first');
 
+// ---- token parsing (real Garmin returns a bare JWT as text) ----
+{
+  const exp = 1_900_000_000;
+  const jwt = ['eyJhbGciOiJSUzI1NiJ9', Buffer.from(JSON.stringify({ exp })).toString('base64url'), 'sig'].join('.');
+  const t = parseToken(jwt + '\n');
+  assert(t.value === jwt && t.expiresAt === exp * 1000, 'bare JWT text: token kept, expiry from exp claim');
+  assert(parseToken(`"${jwt}"`).value === jwt, 'quoted JWT text accepted');
+  const j = parseToken(JSON.stringify({ access_token: 'abc', expires_in: 3600 }));
+  assert(j.value === 'abc' && Math.abs(j.expiresAt - Date.now() - 3600_000) < 5000, 'JSON body still accepted');
+  let threw = false; try { parseToken('  '); } catch { threw = true; }
+  assert(threw, 'empty token response rejected');
+}
+
 // ---- Garmin client against a stubbed API ----
 const calls: { url: string; auth: string }[] = [];
 let tokenCount = 0, revokeOnce = true;
@@ -42,7 +55,7 @@ const all = Array.from({ length: 150 }, (_, i) => ({ ...acts[i % acts.length], a
   const u = new URL(url);
   if (u.pathname.endsWith('/personal-api-key/token')) {
     if (auth !== 'ApiKey GOODKEY') return new Response('', { status: 401 });
-    tokenCount++; return Response.json({ access_token: `tok${tokenCount}`, expires_in: 86400 });
+    tokenCount++; return new Response(`tok${tokenCount}`); // Garmin sends the bare token as plain text
   }
   if (!auth.startsWith('Bearer tok')) return new Response('', { status: 401 });
   if (u.pathname.startsWith('/activitylist-service')) {
