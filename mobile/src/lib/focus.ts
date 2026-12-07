@@ -138,30 +138,85 @@ function steps(i: FocusInput): FocusMetric {
   };
 }
 
+// ---------- running analysis (server/src/runs.ts) ----------
+
+function greyRuns(i: FocusInput): FocusMetric {
+  const mix = sport(i, 'running')?.runs?.mix;
+  if (!mix) return missing('Grey-zone runs', 'Needs runs with heart rate from Garmin.');
+  const n = Object.values(mix.counts).reduce((a, b) => a + b, 0);
+  return {
+    label: 'Grey-zone runs',
+    value: `${mix.greyRuns} of ${n}`,
+    target: '0',
+    status: mix.greyRuns === 0 ? 'good' : mix.greyRuns / Math.max(1, n) > 0.25 ? 'warn' : 'neutral',
+    note: 'Runs that were mostly zone 3: too hard to recover from, too easy to build speed. Keep easy runs conversational so your hard sessions can be properly hard. Last 4 weeks.',
+  };
+}
+
+function quality(i: FocusInput): FocusMetric {
+  const mix = sport(i, 'running')?.runs?.mix;
+  if (!mix) return missing('Quality sessions per week', 'Needs runs with heart rate from Garmin.');
+  const q = mix.qualityPerWeek;
+  return {
+    label: 'Quality sessions per week',
+    value: q.toFixed(1),
+    target: '1–2',
+    status: q >= 0.75 && q <= 2.25 ? 'good' : 'warn',
+    note:
+      q < 0.75
+        ? 'Tempo or interval runs, last 4 weeks. Add one a week to get faster; most runners do well on 1–2.'
+        : q > 2.25
+          ? 'Tempo or interval runs, last 4 weeks. More than 2 a week is hard to recover from; make the others easy.'
+          : 'Tempo or interval runs, last 4 weeks. 1–2 a week is what most runners do best on.',
+  };
+}
+
+function spike(i: FocusInput): FocusMetric {
+  const mix = sport(i, 'running')?.runs?.mix;
+  if (!mix) return missing('Long-run jumps', 'Needs runs from Garmin.');
+  const s = mix.latestSpike;
+  return s
+    ? {
+        label: 'Long-run jump',
+        value: `+${s.pct}%`,
+        target: '≤ 10%',
+        status: 'warn',
+        note: `${fmtDistance(s.distanceM, i.units)} on ${s.date} was ${s.pct}% longer than your longest run in the 30 days before. Single-run jumps over 10% are linked to more overuse injuries.`,
+      }
+    : {
+        label: 'Long-run jumps',
+        value: 'None',
+        target: '≤ 10%',
+        status: 'good',
+        note: 'No run in the last 2 weeks was more than 10% longer than your longest in the 30 days before it. Bigger single-run jumps are linked to more overuse injuries.',
+      };
+}
+
 // ---------- per focus ----------
 
 function endurance(i: FocusInput): FocusMetric[] {
   const run = sport(i, 'running');
   const out = [weeklyDistance(i, 'running', i.goals.cardio.runKmPerWeek ? i.goals.cardio.runKmPerWeek * 1000 : null)];
+  const mix = run?.runs?.mix;
+  out.push(greyRuns(i));
   const z = run?.zones4w;
-  if (z && total(z)) {
+  // 80/20 only shows up at 6+ runs a week; with fewer, one key session is already a big share.
+  if (mix && mix.runsPerWeek >= 5 && z && total(z)) {
     const easy = (sumZ(z, 0, 1) / total(z)) * 100;
     out.push({
       label: 'Easy running',
       value: pct(easy),
-      target: '70–80%',
+      target: '75–80%',
       status: easy >= 70 ? 'good' : 'warn',
-      note:
-        easy >= 70
-          ? 'Time in zones 1–2 over 4 weeks. Most distance plans keep 70–80% of running easy.'
-          : 'Time in zones 1–2 over 4 weeks. Most distance plans keep 70–80% easy; slow your easy runs down so the hard ones count.',
+      note: 'Time in zones 1–2 over 4 weeks. At 5+ runs a week, about 80% easy and 20% hard works well.',
     });
-  } else out.push(missing('Easy running', 'Needs heart-rate zones from your watch.'));
+  }
   out.push(
     run?.longestM4w
       ? { label: 'Longest run, 4 weeks', value: fmtDistance(run.longestM4w, i.units), target: null, status: 'neutral', note: 'The long run builds endurance. Grow it slowly, about 10% a week.' }
       : missing('Longest run, 4 weeks', 'No runs in the last 4 weeks.'),
   );
+  out.push(spike(i));
   const ramp = i.cardio?.rampRatio ?? null;
   out.push(
     ramp !== null
@@ -197,22 +252,20 @@ function speed(i: FocusInput): FocusMetric[] {
       ? { label: 'Best 5K+ pace', value: fmtRunPace(best.value, i.units), target: null, status: 'neutral', note: `Your record, set ${best.date}${best.detail ? ` (${best.detail})` : ''}.` }
       : missing('Best 5K+ pace', 'Run 5 km or more to set one.'),
   );
-  const z = run?.zones4w;
-  if (z && total(z)) {
-    const hard = (sumZ(z, 3, 4) / total(z)) * 100;
-    out.push({
-      label: 'Hard running',
-      value: pct(hard),
-      target: '10–20%',
-      status: hard >= 8 && hard <= 25 ? 'good' : 'warn',
-      note:
-        hard < 8
-          ? 'Time in zones 4–5 over 4 weeks. To get faster, add one interval or threshold session a week.'
-          : hard > 25
-            ? 'Time in zones 4–5 over 4 weeks. That much hard running is hard to recover from; make more runs easy.'
-            : 'Time in zones 4–5 over 4 weeks: enough quality work without overdoing it.',
-    });
-  } else out.push(missing('Hard running', 'Needs heart-rate zones from your watch.'));
+  out.push(quality(i));
+  const paces = run?.runs?.paces;
+  out.push(
+    paces
+      ? {
+          label: 'Tempo pace',
+          value: fmtRunPace(paces.threshold, i.units),
+          target: null,
+          status: 'neutral',
+          note: `Estimated from your best recent effort (VDOT ${paces.vdot}). Intervals: ${fmtRunPace(paces.interval, i.units)}. Easy: ${fmtRunPace(paces.easy[0], i.units)} or slower. All paces are on Training → Cardio.`,
+        }
+      : missing('Tempo pace', 'Run 3 km+ hard to estimate your training paces.'),
+  );
+  out.push(greyRuns(i));
   const vo2 = i.wellness?.vo2max ?? [];
   if (vo2.length) {
     const last = vo2.at(-1)!.value;

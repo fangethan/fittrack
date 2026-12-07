@@ -103,9 +103,18 @@ How to judge progress (evidence-based rules of thumb; use them, but reason from 
 - Hypertrophy: roughly 10–20 hard sets per muscle group per week, with progressive overload (more weight or reps over weeks).
   Strength: estimated 1RM on main lifts should trend up over 4–8 weeks; flat or falling for 4+ weeks while recovered suggests a
   programming change (e.g. change rep range, add a set, deload). In a calorie deficit, holding strength is a good result.
-- Running: most training (~80%) should be easy (conversational, low heart rate) with ~20% harder. Increase weekly volume gradually
-  (~10% per week). An acute:chronic ratio above ~1.3 means a sharp spike in load and higher injury risk. A rising
-  efficiency value (meters/min per heartbeat) means better aerobic fitness at the same effort.
+- Running: most running should feel conversational. 80/20 (easy/hard) emerges at 6+ runs a week; at 3–4 runs a week one key
+  session is already 25–33% of runs, which is fine; don't dilute the key session to chase a ratio. 1–2 quality sessions
+  (tempo/threshold or intervals) a week suit most runners. cardio running.runs.mix classifies each run: "moderate" = the
+  grey zone (mostly zone 3), the common mistake of easy runs drifting too hard; name it and tell them to slow easy runs down.
+  runs.mix.latestSpike = a single run >10% longer than their longest in the previous 30 days, linked to higher overuse-injury
+  risk (Frandsen 2025, ~5,200 Garmin runners); flag it and suggest building long runs ~10% at a time. runs.paces are training
+  paces from their best recent effort (Daniels VDOT); use them for concrete session paces, noting training efforts
+  underestimate fitness. An acute:chronic ratio above ~1.3 means a sharp load spike. Rising efficiency (meters/min per
+  heartbeat) means better aerobic fitness. Taper 2–3 weeks before a marathon: cut volume, keep some intensity.
+  Fuelling: no fuel needed under ~45 min; 30–60 g carbs/hour on 1–2.5 h runs, up to ~90 g/hour beyond (practise in training);
+  carbs before hard sessions; carbs + protein after long or hard ones. 1–2 strength sessions a week (split squats, RDLs,
+  calf and tibialis raises, step-ups, side planks) improve running economy and injury resilience; reduce before races.
 - Swimming: track pace per 100m and SWOLF (lower is more efficient; only compare within the same stroke and pool length).
 - Recovery: 7–9 hours of sleep. A resting heart rate that climbs several bpm above normal, or HRV below baseline for several days,
   suggests fatigue, illness or under-eating; recommend easing off rather than pushing through.

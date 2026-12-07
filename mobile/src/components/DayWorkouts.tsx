@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { ZoneBar } from '@/components/HeartZones';
+import { RunTag } from '@/components/RunTag';
 import { fmtSportPace, gymTotals, parseLocal, setSummary, SPORT_EMOJI, type DayEntry, type DaySession } from '@/lib/day';
 import { Card, useTheme } from '@/lib/ui';
 import { fmtDistance, fmtLoad, type Units } from '@/lib/units';
@@ -38,6 +39,7 @@ function CardioEntry({ s, u }: { s: DaySession; u: Units }) {
   const te = s.aerobicTE ? `${s.aerobicTE.toFixed(1)}${s.anaerobicTE ? ` / ${s.anaerobicTE.toFixed(1)}` : ''}` : null;
   return (
     <>
+      <RunTag run={s.run} units={u} detail />
       <Facts
         items={[
           hasDistance ? [s.sport === 'swimming' && u === 'kg' ? `${s.distanceM.toLocaleString()} m` : fmtDistance(s.distanceM, u), 'distance'] : null,

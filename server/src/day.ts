@@ -3,6 +3,7 @@
 
 import { sportOf, zoneMinutes, type Sport } from './cardio.js';
 import type { GarminActivity } from './garmin.js';
+import { isRun, runInfo, type RunInfo } from './runs.js';
 
 export type DaySession = {
   id: number;
@@ -24,6 +25,8 @@ export type DaySession = {
   anaerobicTE: number | null;
   load: number | null;
   zones: number[] | null; // minutes in zones 1-5
+  /** Running only: run type, grey-zone flag and distance spike (needs the 30 days before in `activities`). */
+  run: RunInfo | null;
 };
 
 const round = (n: number, d = 1) => Math.round(n * 10 ** d) / 10 ** d;
@@ -37,8 +40,9 @@ function paceOf(sport: DaySession['sport'], distanceM: number, seconds: number):
   return null;
 }
 
-/** Activities that started on `date` (YYYY-MM-DD, local), earliest first. */
+/** Activities that started on `date` (YYYY-MM-DD, local), earliest first. Pass ~30 days before too, for running context. */
 export function sessionsOn(activities: GarminActivity[], date: string): DaySession[] {
+  const runs = activities.filter(isRun);
   return activities
     .filter((a) => a.startTimeLocal?.slice(0, 10) === date)
     .sort((a, b) => a.startTimeLocal.localeCompare(b.startTimeLocal))
@@ -64,6 +68,7 @@ export function sessionsOn(activities: GarminActivity[], date: string): DaySessi
         anaerobicTE: num(a.anaerobicTrainingEffect, 1),
         load: num(a.activityTrainingLoad),
         zones: zoneMinutes([a]),
+        run: sport === 'running' && isRun(a) ? runInfo(a, runs) : null,
       };
     });
 }

@@ -1,6 +1,7 @@
 // Turns Garmin activities into per-sport progress stats. Pure functions, no I/O.
 
 import type { GarminActivity } from './garmin.js';
+import { isRun, pacesFromBestEffort, runInfo, runMix, type RunInfo, type RunMix, type TrainingPaces } from './runs.js';
 import { weekStartMs } from './training.js';
 
 export type Sport = 'running' | 'swimming' | 'cycling' | 'other';
@@ -30,6 +31,8 @@ export type SportStats = {
   runCadenceRecent: number | null;
   /** Minutes in heart-rate zones 1-5 over the last 4 weeks; null if no session recorded heart rate. */
   zones4w: number[] | null;
+  /** Running only: kinds of run over the last 4 weeks, grey-zone drift, spikes, and paces from your best effort. */
+  runs?: { mix: RunMix; paces: TrainingPaces | null } | null;
 };
 
 export type CardioSession = {
@@ -46,6 +49,8 @@ export type CardioSession = {
   load: number | null;
   /** Minutes in heart-rate zones 1-5; null without heart-rate data. */
   zones: number[] | null;
+  /** Running only: run type, grey-zone flag and distance spike. */
+  run?: RunInfo | null;
 };
 
 export type CardioSummary = {
@@ -105,6 +110,7 @@ export function summarizeCardio(activities: GarminActivity[], opts: { now: Date;
     .filter((x): x is { a: GarminActivity; sport: Sport; t: number } => x.sport !== 'strength')
     .sort((x, y) => y.t - x.t);
 
+  const allRuns = activities.filter(isRun);
   const sports: SportStats[] = [];
   for (const sport of ['running', 'swimming', 'cycling', 'other'] as Sport[]) {
     const mine = acts.filter((x) => x.sport === sport);
@@ -173,6 +179,7 @@ export function summarizeCardio(activities: GarminActivity[], opts: { now: Date;
             })()
           : null,
       zones4w: zoneMinutes(recent.map((x) => x.a)),
+      runs: sport === 'running' ? { mix: runMix(allRuns, nowLocal), paces: pacesFromBestEffort(allRuns) } : null,
     });
   }
 
@@ -199,6 +206,7 @@ export function summarizeCardio(activities: GarminActivity[], opts: { now: Date;
     trainingEffect: a.aerobicTrainingEffect ?? null,
     load: a.activityTrainingLoad ? Math.round(a.activityTrainingLoad) : null,
     zones: zoneMinutes([a]),
+    run: sport === 'running' && isRun(a) ? runInfo(a, allRuns) : null,
   }));
 
   return { sports, recent: recentSessions, rampRatio };

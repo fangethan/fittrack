@@ -1,11 +1,15 @@
-import { useEffect, useState } from 'react';
-import { Alert, Animated, Easing, Pressable, StyleSheet, Text, View } from 'react-native';
+import { useIsFocused } from 'expo-router';
+import { useEffect, useEffectEvent, useState } from 'react';
+import { Alert, AppState, Animated, Easing, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { fetchStatus, syncNow } from '@/lib/api';
 import { useTheme } from '@/lib/ui';
 
 // Shared by every screen's button, so switching tabs keeps "Synced N min ago".
 let lastSyncedAt: number | null = null;
+let inFlight: Promise<unknown> | null = null;
+/** Opening the app (or coming back to it) syncs on its own if the last sync is older than this. */
+const AUTO_SYNC_AFTER_MS = 60_000;
 
 const ago = (ms: number, now: number) => {
   const min = Math.floor((now - ms) / 60_000);
@@ -14,7 +18,8 @@ const ago = (ms: number, now: number) => {
 
 /**
  * Refresh icon for a screen's title row. Pulls fresh data from Garmin Connect (and Hevy, when Hevy Pro
- * is connected), then calls `onSynced` so the screen reloads.
+ * is connected), then calls `onSynced` so the screen reloads. It also does this by itself when the app
+ * opens or comes back to the foreground, on whichever screen is showing.
  */
 export function SyncButton({ onSynced }: { onSynced: () => Promise<unknown> | void }) {
   const t = useTheme();
@@ -43,22 +48,42 @@ export function SyncButton({ onSynced }: { onSynced: () => Promise<unknown> | vo
     return () => clearInterval(id);
   }, []);
 
-  const press = async () => {
+  const sync = async (silent: boolean) => {
     if (busy) return;
     setBusy(true);
     try {
-      await syncNow();
-      await fetchStatus(true);
+      // One server sync even if several screens ask at once.
+      inFlight ??= syncNow().then(() => fetchStatus(true)).finally(() => (inFlight = null));
+      await inFlight;
       await onSynced();
       lastSyncedAt = Date.now();
       setSynced(lastSyncedAt);
       setNow(lastSyncedAt);
     } catch (e) {
-      Alert.alert("Couldn't sync", e instanceof Error ? e.message : String(e));
+      if (!silent) Alert.alert("Couldn't sync", e instanceof Error ? e.message : String(e));
     } finally {
       setBusy(false);
     }
   };
+
+  const focused = useIsFocused();
+  const autoSync = useEffectEvent(() => {
+    if (focused && (lastSyncedAt === null || Date.now() - lastSyncedAt > AUTO_SYNC_AFTER_MS)) sync(true);
+  });
+
+  // App launch (first screen shown), and every return to the foreground.
+  useEffect(() => {
+    const first = setTimeout(autoSync, 0);
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') autoSync();
+    });
+    return () => {
+      clearTimeout(first);
+      sub.remove();
+    };
+  }, []);
+
+  const press = () => sync(false);
 
   const rotate = spin.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '360deg'] });
   return (

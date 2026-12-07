@@ -238,7 +238,8 @@ app.get('/v1/day', async (c) => {
   const { date, tzOffset } = q.data;
   const localDay = (iso: string) => new Date(Date.parse(iso) - tzOffset * 60_000).toISOString().slice(0, 10);
   const [g, h] = await Promise.allSettled([
-    garmin ? garmin.activities(date, date) : Promise.resolve(null),
+    // The 30 days before give each run its context (usual distance, longest recent run).
+    garmin ? garmin.activities(new Date(Date.parse(date + 'T00:00:00Z') - 31 * DAY).toISOString().slice(0, 10), date) : Promise.resolve(null),
     // A day back covers every timezone; the local-date filter does the rest.
     hevy ? hevy.workoutsSince(new Date(Date.parse(date + 'T00:00:00Z') - DAY)) : Promise.resolve(null),
   ]);

@@ -6,6 +6,26 @@ import type { Units } from './units';
 
 export type Sport = 'running' | 'swimming' | 'cycling' | 'other';
 
+// Mirrors server/src/runs.ts.
+export type RunType = 'easy' | 'moderate' | 'tempo' | 'interval' | 'long' | 'unrated';
+export type RunSpike = { prevLongestM: number; pct: number };
+export type RunInfo = { type: RunType; grey: boolean; spike: RunSpike | null };
+export type RunMix = {
+  counts: Record<RunType, number>;
+  runsPerWeek: number;
+  qualityPerWeek: number;
+  greyRuns: number;
+  latestSpike: (RunSpike & { date: string; name: string | null; distanceM: number }) | null;
+};
+export type TrainingPaces = {
+  vdot: number;
+  from: { name: string | null; date: string; distanceM: number; seconds: number };
+  easy: [number, number];
+  marathon: number;
+  threshold: number;
+  interval: number;
+};
+
 export type SportWeek = { weekStart: string; sessions: number; distanceM: number; minutes: number; load: number };
 
 export type SportStats = {
@@ -20,6 +40,7 @@ export type SportStats = {
   runCadenceRecent: number | null;
   /** Minutes in heart-rate zones 1-5 over the last 4 weeks. */
   zones4w?: number[] | null;
+  runs?: { mix: RunMix; paces: TrainingPaces | null } | null;
 };
 
 export type CardioSession = {
@@ -35,6 +56,7 @@ export type CardioSession = {
   trainingEffect: number | null;
   load: number | null;
   zones?: number[] | null;
+  run?: RunInfo | null;
 };
 
 export type CardioSummary = { sports: SportStats[]; recent: CardioSession[]; rampRatio: number | null };

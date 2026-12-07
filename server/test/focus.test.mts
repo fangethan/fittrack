@@ -25,13 +25,13 @@ const by = (ms: { label: string }[], l: string) => ms.find((m) => m.label === l)
 
 const e = focusMetrics('endurance', base());
 assert(by(e, 'Running per week').value === '30 km' && by(e, 'Running per week').status === 'warn', '30 km/wk under a 40 km goal is flagged');
-assert(by(e, 'Easy running').value === '59%' && by(e, 'Easy running').status === 'warn', 'easy % from zones 1-2 (410/700)');
+assert(by(e, 'Easy running') === undefined, 'no easy % target under 5 runs a week (80/20 only at high frequency)');
 assert(by(e, 'Training load').status === 'good', 'ramp 1.1 is fine');
 assert(by(e, 'Aerobic efficiency').status === 'good', 'efficiency up is good');
 
 const s = focusMetrics('speed', base({ wellness: { days: [], hrv: [], sleep: [], vo2max: [{ date: 'a', value: 52 }, { date: 'b', value: 54 }] } }));
 assert(by(s, 'Average pace').status === 'good' && /faster/.test(by(s, 'Average pace').note), 'pace getting faster is good');
-assert(by(s, 'Hard running').value === '13%' && by(s, 'Hard running').status === 'good', 'hard % from zones 4-5');
+assert(by(s, 'Quality sessions per week').value === '—', 'quality sessions need the run analysis');
 assert(by(s, 'VO₂ max').value === '54' && by(s, 'VO₂ max').status === 'good', 'VO2 max trend');
 assert(by(s, 'Best 5K+ pace').value === '—', 'no record yet shows a dash');
 
@@ -65,3 +65,13 @@ const h = focusMetrics('health', base({ wellness: { days: [70, 60, 58, 59, 61, 6
 assert(by(h, 'Cardio minutes per week').value === '175' && by(h, 'Cardio minutes per week').status === 'good', 'cardio minutes vs 150');
 assert(by(h, 'Steps per day').status === 'good', '9,000 is within 90% of 10,000');
 assert(by(h, 'Sleep').status === 'warn', 'short sleep flagged');
+
+// ---- running analysis ----
+const withMix = base({ cardio: { sports: [run({ runs: { mix: { counts: { easy: 6, moderate: 3, tempo: 1, interval: 2, long: 2, unrated: 0 }, runsPerWeek: 6.5, qualityPerWeek: 0.8, greyRuns: 3, latestSpike: { prevLongestM: 12000, pct: 20, date: '2026-12-05', name: 'Long', distanceM: 14400 } }, paces: { vdot: 45, from: { name: 'x', date: '2026-12-01', distanceM: 5000, seconds: 1320 }, easy: [330, 365], marathon: 290, threshold: 275, interval: 255 } } })], recent: [], rampRatio: 1.1 } });
+const e2 = focusMetrics('endurance', withMix);
+assert(by(e2, 'Easy running').target === '75–80%', 'easy % target shown at 5+ runs a week');
+assert(by(e2, 'Grey-zone runs').value === '3 of 14' && by(e2, 'Grey-zone runs').status === 'neutral', 'grey-zone runs counted');
+assert(by(e2, 'Long-run jump').value === '+20%' && by(e2, 'Long-run jump').status === 'warn', 'long-run spike flagged');
+const s2 = focusMetrics('speed', withMix);
+assert(by(s2, 'Quality sessions per week').value === '0.8' && by(s2, 'Quality sessions per week').status === 'good', 'quality sessions 1-2');
+assert(by(s2, 'Tempo pace').value === '4:35 /km', 'tempo pace from VDOT');

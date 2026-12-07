@@ -1,6 +1,7 @@
 // One day's training: Garmin activities plus Hevy gym workouts, with a gym workout and the watch's
 // "Strength" recording of the same session merged into one entry.
 
+import type { RunInfo } from './coach-types';
 import type { ImportedExercise, ImportedWorkout } from './hevyCsv';
 import { fmtDuration, fmtRunPace, toDisplay, type Units } from './units';
 
@@ -26,6 +27,7 @@ export type DaySession = {
   anaerobicTE: number | null;
   load: number | null;
   zones: number[] | null;
+  run?: RunInfo | null;
 };
 
 export type DayResponse = { garmin: DaySession[] | null; gym: ImportedWorkout[] | null; garminError: string | null; hevyError: string | null };
