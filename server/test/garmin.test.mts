@@ -1,5 +1,5 @@
 import { summarizeCardio, sportOf } from '../src/cardio.ts';
-import { GarminClient, parseToken } from '../src/garmin.ts';
+import { cacheTtl, GarminClient, parseToken } from '../src/garmin.ts';
 const assert = (c: boolean, m: string) => { if (!c) { console.error('FAIL', m); process.exitCode = 1; } else console.log('ok  ', m); };
 const DAY = 86_400_000;
 const now = new Date('2026-12-05T18:00:00Z'); // Sat; tzOffset 300 => local Sat 13:00
@@ -86,5 +86,11 @@ catch (e: any) { assert(e.status === 401 && /expired/.test(e.message), 'bad key 
 assert(g.clearCache(1_000_000) === true, 'sync clears the cache');
 const beforeSync = calls.length; await g.wellness('2026-11-14', '2026-12-05');
 assert(calls.length > beforeSync, 'after sync, wellness is fetched fresh from Garmin');
-assert(g.clearCache(1_010_000) === false, 'a second sync within 20 s is ignored (protects the rate limit)');
-assert(g.clearCache(1_021_000) === true, 'sync works again after 20 s');
+assert(g.clearCache(1_003_000) === false, 'a second sync within 5 s is ignored (several screens at once)');
+assert(g.clearCache(1_006_000) === true, 'sync works again after 5 s');
+
+// cache: data that includes today is kept for a minute; past days for longer
+const NOW = Date.UTC(2026, 11, 7, 12);
+assert(cacheTtl('2026-12-07', 30 * 60_000, NOW) === 60_000, 'range ending today: 1 minute');
+assert(cacheTtl('2026-12-06', 30 * 60_000, NOW) === 60_000, 'range ending yesterday (UTC) still counts as today in some timezones');
+assert(cacheTtl('2026-11-30', 30 * 60_000, NOW) === 30 * 60_000, 'past range: the longer cache');

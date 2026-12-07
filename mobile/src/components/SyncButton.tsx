@@ -8,8 +8,13 @@ import { useTheme } from '@/lib/ui';
 // Shared by every screen's button, so switching tabs keeps "Synced N min ago".
 let lastSyncedAt: number | null = null;
 let inFlight: Promise<unknown> | null = null;
-/** Opening the app (or coming back to it) syncs on its own if the last sync is older than this. */
-const AUTO_SYNC_AFTER_MS = 60_000;
+/** Opening the app (or coming back to it) syncs on its own unless it synced this recently. */
+const AUTO_SYNC_AFTER_MS = 10_000;
+/**
+ * Then once more this much later: right after the watch syncs to Garmin Connect, Garmin can take a
+ * little while to process the upload, so the first sync may still get the old numbers.
+ */
+const FOLLOW_UP_MS = 30_000;
 
 const ago = (ms: number, now: number) => {
   const min = Math.floor((now - ms) / 60_000);
@@ -67,18 +72,27 @@ export function SyncButton({ onSynced }: { onSynced: () => Promise<unknown> | vo
   };
 
   const focused = useIsFocused();
-  const autoSync = useEffectEvent(() => {
-    if (focused && (lastSyncedAt === null || Date.now() - lastSyncedAt > AUTO_SYNC_AFTER_MS)) sync(true);
+  const autoSync = useEffectEvent((force: boolean) => {
+    if (!focused || AppState.currentState !== 'active') return;
+    if (force || lastSyncedAt === null || Date.now() - lastSyncedAt > AUTO_SYNC_AFTER_MS) sync(true);
   });
 
-  // App launch (first screen shown), and every return to the foreground.
+  // App launch (first screen shown) and every return to the foreground: sync now, then once more shortly after.
   useEffect(() => {
-    const first = setTimeout(autoSync, 0);
+    let followUp: ReturnType<typeof setTimeout> | undefined;
+    const opened = () => {
+      autoSync(false);
+      clearTimeout(followUp);
+      followUp = setTimeout(() => autoSync(true), FOLLOW_UP_MS);
+    };
+    const first = setTimeout(opened, 0);
     const sub = AppState.addEventListener('change', (state) => {
-      if (state === 'active') autoSync();
+      if (state === 'active') opened();
+      else clearTimeout(followUp);
     });
     return () => {
       clearTimeout(first);
+      clearTimeout(followUp);
       sub.remove();
     };
   }, []);

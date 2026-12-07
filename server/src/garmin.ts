@@ -7,6 +7,16 @@
 
 const BASE = 'https://personal.connectapi.garmin.com';
 
+/**
+ * How long to keep a Garmin response. Anything that includes today changes as the watch syncs, so it's
+ * only kept for a minute; past days don't change, so they're kept longer. (endDate is the user's local
+ * date; comparing against yesterday in UTC covers every timezone.)
+ */
+export function cacheTtl(endDate: string, pastTtlMs: number, now = Date.now()): number {
+  const yesterdayUtc = new Date(now - 86_400_000).toISOString().slice(0, 10);
+  return endDate >= yesterdayUtc ? 60_000 : pastTtlMs;
+}
+
 export class GarminError extends Error {
   constructor(
     message: string,
@@ -116,10 +126,10 @@ export class GarminClient {
 
   /**
    * Forgets cached Garmin answers so the next requests fetch fresh data (the app's sync button).
-   * Ignored within 20 s of the last clear, so repeated taps can't run into Garmin's rate limit.
+   * Ignored within 5 s of the last clear, so several screens or repeated taps can't run into Garmin's rate limit.
    */
   clearCache(now = Date.now()): boolean {
-    if (now - this.lastClear < 20_000) return false;
+    if (now - this.lastClear < 5_000) return false; // several screens asking at once
     this.lastClear = now;
     this.cache.clear();
     return true;
@@ -166,6 +176,7 @@ export class GarminClient {
       const page =
         (await this.get<GarminActivity[]>(
           `/activitylist-service/activities/search/activities?startDate=${startDate}&endDate=${endDate}&start=${start}&limit=99`,
+          cacheTtl(endDate, 5 * 60_000),
         )) ?? [];
       out.push(...page);
       if (page.length < 99) break;
@@ -177,7 +188,7 @@ export class GarminClient {
   async weights(startDate: string, endDate: string): Promise<{ date: string; kg: number; bodyFat: number | null }[]> {
     const res = await this.get<{
       dailyWeightSummaries?: { summaryDate: string; latestWeight?: { weight?: number | null; bodyFat?: number | null } | null }[];
-    }>(`/weight-service/weight/range/${startDate}/${endDate}`, 30 * 60_000);
+    }>(`/weight-service/weight/range/${startDate}/${endDate}`, cacheTtl(endDate, 30 * 60_000));
     return (res?.dailyWeightSummaries ?? [])
       .filter((d) => d.latestWeight?.weight)
       .map((d) => {
@@ -193,23 +204,25 @@ export class GarminClient {
   async daily(startDate: string, endDate: string): Promise<GarminDaily[]> {
     const summaries = await this.get<{ data: DailySummaryV2[] }>(
       `/usersummary-service/v2/dailysummaries?startDate=${startDate}&endDate=${endDate}`,
-      // Past days don't change; cache longer ranges for longer.
-      30 * 60_000,
+      cacheTtl(endDate, 30 * 60_000),
     );
     return (summaries?.data ?? []).map(toDaily);
   }
 
   async wellness(startDate: string, endDate: string): Promise<Wellness> {
     const [summaries, maxmet, hrv, sleep] = await Promise.all([
-      this.get<{ data: DailySummaryV2[] }>(`/usersummary-service/v2/dailysummaries?startDate=${startDate}&endDate=${endDate}`),
+      this.get<{ data: DailySummaryV2[] }>(`/usersummary-service/v2/dailysummaries?startDate=${startDate}&endDate=${endDate}`, cacheTtl(endDate, 5 * 60_000)),
       this.get<{ generic?: { calendarDate: string; vo2MaxValue?: number; vo2MaxPreciseValue?: number } }[]>(
         `/metrics-service/metrics/maxmet/daily/${startDate}/${endDate}`,
+        cacheTtl(endDate, 5 * 60_000),
       ).catch(() => null),
       this.get<{ hrvSummaries?: { calendarDate: string; lastNightAvg?: number; weeklyAvg?: number; status?: string }[] }>(
         `/hrv-service/hrv/daily/${startDate}/${endDate}`,
+        cacheTtl(endDate, 5 * 60_000),
       ).catch(() => null),
       this.get<{ calendarDate: string; sleepTimeSeconds?: number; sleepScores?: { overall?: { value?: number } } }[]>(
         `/sleep-service/sleep/dailySleepSummariesByDate?startDate=${startDate}&endDate=${endDate}`,
+        cacheTtl(endDate, 5 * 60_000),
       ).catch(() => null),
     ]);
     return {
