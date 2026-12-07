@@ -7,6 +7,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Button, Segmented } from '@/components/Button';
 import { NumField } from '@/components/NumField';
 import { getSettings, saveSettings, type Goals, type Settings } from '@/lib/db';
+import { activeFocus, FOCUS, FOCUS_IDS, MAX_FOCUS, type FocusId } from '@/lib/focus';
 import { Card, useTheme } from '@/lib/ui';
 import { fromDisplay, toDisplay } from '@/lib/units';
 
@@ -30,6 +31,14 @@ export default function GoalsScreen() {
   const input = [styles.input, { color: t.text, borderColor: t.border }];
   const muted = { color: t.muted, fontSize: 12, lineHeight: 17, marginTop: 4 };
 
+  const picked = g.training;
+  const inferred = activeFocus(g);
+  const toggleFocus = (id: FocusId) =>
+    setGoals((x) => ({
+      ...x,
+      training: x.training.includes(id) ? x.training.filter((f) => f !== id) : x.training.length >= MAX_FOCUS ? x.training : [...x.training, id],
+    }));
+
   const save = async () => {
     await saveSettings(db, s);
     if (router.canGoBack()) router.back();
@@ -44,6 +53,38 @@ export default function GoalsScreen() {
           <Text style={{ color: t.muted, marginBottom: 14, lineHeight: 20 }}>
             The coach compares your data against these. Fill in what matters to you and leave the rest blank.
           </Text>
+
+          <Card title="What are you training for?">
+            <Text style={[muted, { marginTop: 0, marginBottom: 10 }]}>
+              Pick up to {MAX_FOCUS}, most important first. Today and Training show the stats that matter for these first.
+            </Text>
+            <View style={styles.chips}>
+              {FOCUS_IDS.map((id) => {
+                const n = picked.indexOf(id);
+                const on = n >= 0;
+                const full = !on && picked.length >= MAX_FOCUS;
+                return (
+                  <Pressable
+                    key={id}
+                    onPress={() => toggleFocus(id)}
+                    disabled={full}
+                    style={[styles.chip, { borderColor: on ? t.accent : t.border, backgroundColor: on ? t.accent : 'transparent', opacity: full ? 0.4 : 1 }]}
+                  >
+                    <Text style={{ color: on ? '#fff' : t.text, fontWeight: '700' }}>
+                      {on ? `${n + 1}. ` : ''}
+                      {FOCUS[id].emoji} {FOCUS[id].label}
+                    </Text>
+                    <Text style={{ color: on ? '#ffffffcc' : t.muted, fontSize: 11, marginTop: 2 }}>{FOCUS[id].hint}</Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+            {!picked.length ? (
+              <Text style={muted}>
+                Nothing picked, so FitTrack uses {FOCUS[inferred.ids[0]].label.toLowerCase()} from your body goal below.
+              </Text>
+            ) : null}
+          </Card>
 
           <Card title="Body">
             <Segmented
@@ -241,5 +282,7 @@ const styles = StyleSheet.create({
   h1: { fontSize: 32, fontWeight: '800', marginBottom: 6 },
   input: { borderWidth: StyleSheet.hairlineWidth, borderRadius: 10, padding: 10, fontSize: 15, marginBottom: 10 },
   fields: { flexDirection: 'row', flexWrap: 'wrap' },
+  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  chip: { borderWidth: 1.5, borderRadius: 12, paddingVertical: 8, paddingHorizontal: 10, width: '48%' },
   liftRow: { flexDirection: 'row', alignItems: 'center', marginBottom: 6 },
 });

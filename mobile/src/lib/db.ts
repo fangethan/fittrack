@@ -49,6 +49,8 @@ export type Goals = {
   };
   cardio: { runKmPerWeek: number | null; swimMPerWeek: number | null; raceGoal: string };
   notes: string;
+  /** What you're training for, most important first (see lib/focus.ts). Empty = inferred from the body goal. */
+  training: ('endurance' | 'speed' | 'swim' | 'strength' | 'muscle' | 'fatloss' | 'health')[];
 };
 
 export type Profile = { age: number | null; sex: 'male' | 'female' | 'other' | null; heightCm: number | null };
@@ -66,6 +68,7 @@ export const DEFAULT_SETTINGS: Settings = {
     gym: { sessionsPerWeek: null, focus: null, liftTargets: [] },
     cardio: { runKmPerWeek: null, swimMPerWeek: null, raceGoal: '' },
     notes: '',
+    training: [],
   },
   profile: { age: null, sex: null, heightCm: null },
 };
@@ -104,6 +107,36 @@ export async function migrate(db: SQLiteDatabase) {
       data_json TEXT NOT NULL
     );
     CREATE INDEX IF NOT EXISTS gym_workouts_start ON gym_workouts (start_time);
+    -- Body measurements entered by hand (cm and %), one row per day.
+    CREATE TABLE IF NOT EXISTS measurements (
+      date TEXT PRIMARY KEY,
+      body_fat REAL,
+      waist_cm REAL,
+      chest_cm REAL,
+      hips_cm REAL,
+      arm_cm REAL,
+      thigh_cm REAL,
+      neck_cm REAL
+    );
+    -- Personal records and badges, remembered even if the data behind them is later removed.
+    CREATE TABLE IF NOT EXISTS achievements (
+      key TEXT PRIMARY KEY,
+      category TEXT NOT NULL,
+      label TEXT NOT NULL,
+      value REAL NOT NULL,
+      unit TEXT NOT NULL,
+      better TEXT NOT NULL,
+      date TEXT NOT NULL,
+      detail TEXT,
+      celebrated INTEGER NOT NULL DEFAULT 0
+    );
+    -- Every time a record was set or beaten, for the record's history.
+    CREATE TABLE IF NOT EXISTS achievement_history (
+      key TEXT NOT NULL,
+      value REAL NOT NULL,
+      date TEXT NOT NULL,
+      PRIMARY KEY (key, date, value)
+    );
   `);
 }
 
@@ -286,6 +319,95 @@ export const foodToItem = (f: SavedFood, servings = 1): MealItem => ({
   saved_food_id: f.id,
 });
 
+// ---------- Body measurements ----------
+
+export const MEASURE_FIELDS = ['waist_cm', 'chest_cm', 'hips_cm', 'arm_cm', 'thigh_cm', 'neck_cm'] as const;
+export type MeasureField = (typeof MEASURE_FIELDS)[number];
+export type Measurement = { date: string; body_fat: number | null } & Record<MeasureField, number | null>;
+
+export async function saveMeasurement(db: SQLiteDatabase, m: Measurement) {
+  await db.runAsync(
+    `INSERT INTO measurements (date, body_fat, waist_cm, chest_cm, hips_cm, arm_cm, thigh_cm, neck_cm) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT(date) DO UPDATE SET body_fat = excluded.body_fat, waist_cm = excluded.waist_cm, chest_cm = excluded.chest_cm,
+       hips_cm = excluded.hips_cm, arm_cm = excluded.arm_cm, thigh_cm = excluded.thigh_cm, neck_cm = excluded.neck_cm`,
+    m.date,
+    m.body_fat,
+    m.waist_cm,
+    m.chest_cm,
+    m.hips_cm,
+    m.arm_cm,
+    m.thigh_cm,
+    m.neck_cm,
+  );
+}
+
+/** All measurements, oldest first. */
+export const listMeasurements = (db: SQLiteDatabase) => db.getAllAsync<Measurement>('SELECT * FROM measurements ORDER BY date');
+
+export async function deleteMeasurement(db: SQLiteDatabase, date: string) {
+  await db.runAsync('DELETE FROM measurements WHERE date = ?', date);
+}
+
+// ---------- Achievements ----------
+
+export type Achievement = {
+  key: string;
+  category: string;
+  label: string;
+  value: number;
+  unit: string;
+  better: 'higher' | 'lower';
+  date: string; // YYYY-MM-DD when it was set
+  detail: string | null;
+};
+export type StoredAchievement = Achievement & { celebrated: number };
+
+export const listAchievements = (db: SQLiteDatabase) =>
+  db.getAllAsync<StoredAchievement>('SELECT * FROM achievements ORDER BY date DESC, label');
+
+export const achievementHistory = (db: SQLiteDatabase, key: string) =>
+  db.getAllAsync<{ value: number; date: string }>('SELECT value, date FROM achievement_history WHERE key = ? ORDER BY date', key);
+
+export async function markCelebrated(db: SQLiteDatabase, keys: string[]) {
+  for (const k of keys) await db.runAsync('UPDATE achievements SET celebrated = 1 WHERE key = ?', k);
+}
+
+/** Only fresh records get a celebration; older ones found in an import or on first run are saved quietly. */
+const CELEBRATE_WITHIN_DAYS = 14;
+
+/**
+ * Saves records that are new or beaten. Returns the ones worth celebrating. The first run stores
+ * everything quietly, so a new user isn't shown 30 "new record" pop-ups at once.
+ */
+export async function syncAchievements(db: SQLiteDatabase, found: Achievement[], today = new Date()): Promise<StoredAchievement[]> {
+  const seeded = await getKV<boolean>(db, 'achievementsSeeded');
+  const existing = new Map((await listAchievements(db)).map((a) => [a.key, a]));
+  const cutoff = new Date(today.getTime() - CELEBRATE_WITHIN_DAYS * 86_400_000).toISOString().slice(0, 10);
+  for (const a of found) {
+    const old = existing.get(a.key);
+    const improved = !old || (a.better === 'higher' ? a.value > old.value + 1e-9 : a.value < old.value - 1e-9);
+    if (!improved) continue;
+    const quiet = !seeded || a.date < cutoff ? 1 : 0;
+    await db.runAsync(
+      `INSERT INTO achievements (key, category, label, value, unit, better, date, detail, celebrated) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(key) DO UPDATE SET label = excluded.label, value = excluded.value, unit = excluded.unit, better = excluded.better,
+         date = excluded.date, detail = excluded.detail, celebrated = excluded.celebrated`,
+      a.key,
+      a.category,
+      a.label,
+      a.value,
+      a.unit,
+      a.better,
+      a.date,
+      a.detail,
+      quiet,
+    );
+    await db.runAsync('INSERT OR IGNORE INTO achievement_history (key, value, date) VALUES (?, ?, ?)', a.key, a.value, a.date);
+  }
+  if (!seeded) await setKV(db, 'achievementsSeeded', true);
+  return (await listAchievements(db)).filter((a) => !a.celebrated);
+}
+
 // ---------- Settings & key-value ----------
 
 async function getKV<T>(db: SQLiteDatabase, key: string): Promise<T | null> {
@@ -317,6 +439,7 @@ export async function getSettings(db: SQLiteDatabase): Promise<Settings> {
       gym: { ...d.goals.gym, ...g?.gym },
       cardio: { ...d.goals.cardio, ...g?.cardio },
       notes: g?.notes ?? '',
+      training: g?.training ?? [],
     },
   };
 }

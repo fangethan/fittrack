@@ -18,6 +18,8 @@ export type SportStats = {
   longestM4w: number | null;
   swim: { avgSwolfRecent: number | null; avgSwolfBaseline: number | null; strokeRateRecent: number | null; poolLengthM: number | null } | null;
   runCadenceRecent: number | null;
+  /** Minutes in heart-rate zones 1-5 over the last 4 weeks. */
+  zones4w?: number[] | null;
 };
 
 export type CardioSession = {
@@ -32,12 +34,20 @@ export type CardioSession = {
   avgHR: number | null;
   trainingEffect: number | null;
   load: number | null;
+  zones?: number[] | null;
 };
 
 export type CardioSummary = { sports: SportStats[]; recent: CardioSession[]; rampRatio: number | null };
 
 export type Wellness = {
-  days: { date: string; burnedActive: number | null; burnedResting: number | null; restingHR: number | null }[];
+  days: {
+    date: string;
+    burnedActive: number | null;
+    burnedResting: number | null;
+    restingHR: number | null;
+    steps?: number | null;
+    stepGoal?: number | null;
+  }[];
   vo2max: { date: string; value: number }[];
   hrv: { date: string; lastNightAvg: number | null; weeklyAvg: number | null; status: string | null }[];
   sleep: { date: string; hours: number; score: number | null }[];
@@ -73,4 +83,22 @@ export type CoachReport = {
   data_gaps: string[];
   /** Which model wrote it (missing on reports saved before Gemini). */
   ai?: AiInfo;
+};
+
+// Personal records from Garmin (mirrors server/src/records.ts).
+export type RecordUnit = 'm' | 'sec_per_km' | 'sec_per_100m' | 'steps' | 'days';
+export type PersonalRecord = {
+  key: string;
+  category: 'running' | 'swimming' | 'cycling' | 'steps';
+  label: string;
+  value: number;
+  unit: RecordUnit;
+  better: 'higher' | 'lower';
+  date: string;
+  detail: string | null;
+};
+export type RecordsSummary = {
+  records: PersonalRecord[];
+  totals: { runKm: number; swimKm: number; rideKm: number; runs: number; swims: number; rides: number; stepGoalDays: number };
+  stepStreak: { current: number; best: number };
 };

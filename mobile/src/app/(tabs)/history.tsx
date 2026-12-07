@@ -4,6 +4,8 @@ import { useCallback, useMemo, useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { SyncButton } from '@/components/SyncButton';
+
 import { Segmented } from '@/components/Button';
 import { CalorieChart, WeightChart } from '@/components/HistoryCharts';
 import { loadHistoryData } from '@/lib/data';
@@ -61,7 +63,10 @@ export default function History() {
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: t.bg }} edges={['top']}>
       <ScrollView contentContainerStyle={styles.container} refreshControl={<RefreshControl refreshing={loading} onRefresh={load} />}>
-        <Text style={[styles.h1, { color: t.text }]}>History</Text>
+        <View style={styles.titleRow}>
+          <Text style={[styles.h1, { color: t.text, marginBottom: 0 }]}>History</Text>
+          <SyncButton onSynced={load} />
+        </View>
         <Segmented
           value={range}
           onChange={(v) => {
@@ -196,6 +201,7 @@ export default function History() {
 
 const styles = StyleSheet.create({
   container: { padding: 16, paddingBottom: 40 },
+  titleRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 },
   h1: { fontSize: 32, fontWeight: '800', marginBottom: 12 },
   row: { flexDirection: 'row' },
   status: { fontSize: 20, fontWeight: '700' },

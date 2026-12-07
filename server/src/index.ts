@@ -5,12 +5,14 @@ import { bodyLimit } from 'hono/body-limit';
 import { z } from 'zod';
 
 import { summarizeCardio } from './cardio.js';
+import { sessionsOn } from './day.js';
 import { aiEnabled, flashExhaustedUntil, QuotaError, RefusedError } from './ai.js';
 import { coach, CoachRequest } from './coach.js';
 import { GarminClient, GarminError } from './garmin.js';
 import { HevyClient, HevyError, type HevyWorkout } from './hevy.js';
 import { ImportedWorkouts, summarizeImported } from './imported.js';
 import { analyzeMealPhoto, estimateMealText, SavedFood } from './meals.js';
+import { summarizeRecords } from './records.js';
 import { summarize } from './training.js';
 
 const APP_TOKEN = process.env.APP_TOKEN;
@@ -197,6 +199,64 @@ app.get('/v1/garmin/weights', async (c) => {
   } catch (e) {
     return handleError(c, e);
   }
+});
+
+// ---------- Personal records (Garmin) ----------
+
+const TzQuery = z.object({ tzOffset: z.coerce.number().int().min(-840).max(840).default(0) });
+
+// Best runs, swims, rides and step days. Activities from the last 3 years; steps from the last year (Garmin's limit).
+app.get('/v1/records', async (c) => {
+  if (!garmin) return c.json({ error: 'Garmin is not connected. Set GARMIN_API_KEY in server/.env.' }, 503);
+  const q = TzQuery.safeParse(c.req.query());
+  if (!q.success) return c.json({ error: 'Invalid query' }, 400);
+  const tz = q.data.tzOffset;
+  try {
+    const [activities, days] = await Promise.all([
+      garmin.activities(localDate(tz, 3 * 365), localDate(tz)),
+      garmin.daily(localDate(tz, 364), localDate(tz)),
+    ]);
+    return c.json(summarizeRecords(activities, days, localDate(tz)));
+  } catch (e) {
+    return handleError(c, e);
+  }
+});
+
+// ---------- One day's training ----------
+
+const DayQuery = z.object({
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  tzOffset: z.coerce.number().int().min(-840).max(840).default(0),
+});
+
+const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+// Garmin activities and Hevy workouts on one local day. Either source can fail without hiding the other.
+app.get('/v1/day', async (c) => {
+  const q = DayQuery.safeParse(c.req.query());
+  if (!q.success) return c.json({ error: 'Invalid query' }, 400);
+  const { date, tzOffset } = q.data;
+  const localDay = (iso: string) => new Date(Date.parse(iso) - tzOffset * 60_000).toISOString().slice(0, 10);
+  const [g, h] = await Promise.allSettled([
+    garmin ? garmin.activities(date, date) : Promise.resolve(null),
+    // A day back covers every timezone; the local-date filter does the rest.
+    hevy ? hevy.workoutsSince(new Date(Date.parse(date + 'T00:00:00Z') - DAY)) : Promise.resolve(null),
+  ]);
+  return c.json({
+    garmin: g.status === 'fulfilled' && g.value ? sessionsOn(g.value, date) : null,
+    gym: h.status === 'fulfilled' && h.value ? h.value.filter((w) => localDay(w.start_time) === date) : null,
+    garminError: g.status === 'rejected' ? errText(g.reason) : null,
+    hevyError: h.status === 'rejected' ? errText(h.reason) : null,
+  });
+});
+
+// ---------- Sync ----------
+
+// The app's sync button: drop cached Garmin data so the screens reload fresh numbers.
+// (Garmin only has what your watch has already synced to Garmin Connect.)
+app.post('/v1/sync', (c) => {
+  const cleared = garmin ? garmin.clearCache() : false;
+  return c.json({ garmin: !!garmin, cleared, syncedAt: Date.now() });
 });
 
 // ---------- AI coach ----------

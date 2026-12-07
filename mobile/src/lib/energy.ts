@@ -9,7 +9,8 @@ export type DayEnergy = {
   burned: number | null; // resting + active from Garmin (via Health), null = no data
 };
 
-export type WeightPoint = { date: Date; kg: number };
+/** `bodyFat` (%) comes from a smart scale via Garmin, when it measured it. */
+export type WeightPoint = { date: Date; kg: number; bodyFat?: number | null };
 
 export const startOfDay = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
 export const addDays = (d: Date, n: number) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);

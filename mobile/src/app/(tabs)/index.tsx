@@ -4,7 +4,22 @@ import { useCallback, useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { loadEnergyData, type EnergyData } from '@/lib/data';
+import { BodyCard } from '@/components/BodyCard';
+import { Celebration } from '@/components/Celebration';
+import { DayWorkouts } from '@/components/DayWorkouts';
+import { FocusCard } from '@/components/FocusCard';
+import { StepsCard } from '@/components/StepsCard';
+import { SyncButton } from '@/components/SyncButton';
+import { TrophiesCard } from '@/components/TrophiesCard';
+import { refreshAchievements } from '@/lib/achievements';
+import { fetchCardioSummary } from '@/lib/api';
+import type { CardioSummary } from '@/lib/coach-types';
+import { activeFocus, focusMetrics } from '@/lib/focus';
+import { loadGymSummary } from '@/lib/hevyImport';
+import type { TrainingSummary } from '@/lib/training';
+
+import { loadDayTraining, loadEnergyData, type DayTraining, type EnergyData } from '@/lib/data';
+import { listAchievements, listMeasurements, markCelebrated, type Measurement, type StoredAchievement } from '@/lib/db';
 import { classify, onTrack } from '@/lib/energy';
 import { health } from '@/lib/health';
 import { Card, Stat, useTheme } from '@/lib/ui';
@@ -21,17 +36,42 @@ export default function Dashboard() {
   const [data, setData] = useState<EnergyData | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [body, setBody] = useState<Measurement[]>([]);
+  const [trophies, setTrophies] = useState<StoredAchievement[]>([]);
+  const [celebrate, setCelebrate] = useState<StoredAchievement[]>([]);
+  const [training, setTraining] = useState<DayTraining | null>(null);
+  const [cardio, setCardio] = useState<CardioSummary | null>(null);
+  const [gym, setGym] = useState<TrainingSummary | null>(null);
+  const [focusLoading, setFocusLoading] = useState(true);
 
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
+    loadDayTraining(db, new Date())
+      .then(setTraining)
+      .catch((e: unknown) => setTraining({ entries: [], errors: [e instanceof Error ? e.message : String(e)] }));
+    // Cardio and gym summaries feed the focus card; they load alongside, not before, the rest.
+    Promise.allSettled([fetchCardioSummary(8), loadGymSummary(db)]).then(([c, g]) => {
+      setCardio(c.status === 'fulfilled' ? c.value : null);
+      setGym(g.status === 'fulfilled' ? g.value.summary : null);
+      setFocusLoading(false);
+    });
     try {
-      setData(await loadEnergyData(db));
+      const [energy, measurements] = await Promise.all([loadEnergyData(db), listMeasurements(db)]);
+      setData(energy);
+      setBody(measurements);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
       setLoading(false);
     }
+    // Records and badges are checked in the background so the screen doesn't wait on them.
+    refreshAchievements(db)
+      .then(async (r) => {
+        setCelebrate(r.celebrate);
+        setTrophies(await listAchievements(db));
+      })
+      .catch(async () => setTrophies(await listAchievements(db).catch(() => [])));
   }, [db]);
 
   useFocusEffect(
@@ -44,7 +84,10 @@ export default function Dashboard() {
     return (
       <SafeAreaView style={{ flex: 1, backgroundColor: t.bg }} edges={['top']}>
         <ScrollView contentContainerStyle={styles.container} refreshControl={<RefreshControl refreshing={loading} onRefresh={load} />}>
-          <Text style={[styles.h1, { color: t.text }]}>Today</Text>
+          <View style={styles.titleRow}>
+          <Text style={[styles.h1, { color: t.text, marginBottom: 0 }]}>Today</Text>
+          <SyncButton onSynced={load} />
+        </View>
           {error ? <Text style={{ color: t.bad }}>{error}</Text> : null}
         </ScrollView>
       </SafeAreaView>
@@ -90,10 +133,30 @@ export default function Dashboard() {
   const sleep = w?.sleep.at(-1) ?? null;
   const vo2 = w?.vo2max.at(-1) ?? null;
 
+  // ---- goal-based stats ----
+  const focus = activeFocus(settings.goals);
+  const focusInput = {
+    goals: settings.goals,
+    units: u,
+    days: data.days,
+    latestWeightKg: data.latestWeightKg,
+    trendKgPerWeek: data.trendKgPerWeek,
+    maintenance,
+    wellness: w,
+    cardio,
+    gym,
+    records: trophies,
+    measurements: body,
+  };
+  const focusSections = focus.ids.map((id) => ({ id, metrics: focusMetrics(id, focusInput) }));
+
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: t.bg }} edges={['top']}>
       <ScrollView contentContainerStyle={styles.container} refreshControl={<RefreshControl refreshing={loading} onRefresh={load} />}>
-        <Text style={[styles.h1, { color: t.text }]}>Today</Text>
+        <View style={styles.titleRow}>
+          <Text style={[styles.h1, { color: t.text, marginBottom: 0 }]}>Today</Text>
+          <SyncButton onSynced={load} />
+        </View>
         {error ? <Text style={{ color: t.bad, marginBottom: 12 }}>{error}</Text> : null}
         {!data.burnSource ? (
           <Card>
@@ -136,6 +199,16 @@ export default function Dashboard() {
           </Text>
         </Card>
 
+        <FocusCard sections={focusSections} inferred={focus.inferred} loading={focusLoading} />
+        <DayWorkouts
+          title="Workouts today"
+          entries={training?.entries ?? null}
+          errors={training?.errors ?? []}
+          units={u}
+          emptyText="No workouts yet today. Runs, swims and rides show up once your watch syncs to Garmin Connect; gym sessions once they're in Hevy."
+        />
+        {w ? <StepsCard days={w.days} /> : null}
+        <TrophiesCard items={trophies} units={u} />
         <Card title="Last 7 days">
           {status && track && avgIntake !== null && maintenance !== null ? (
             <>
@@ -190,6 +263,7 @@ export default function Dashboard() {
                 : 'No weigh-ins found in Garmin. Use a Garmin scale, or log your weight in the Garmin Connect app.'}</Text>
           )}
         </Card>
+        <BodyCard rows={body} weights={data.weights} units={u} />
 
         {data.adaptive ? (
           <Card title="Your real maintenance">
@@ -240,12 +314,21 @@ export default function Dashboard() {
           {today.meals.length ? <Text style={[styles.note, { color: t.muted }]}>Tap a meal to correct or delete it.</Text> : null}
         </Card>
       </ScrollView>
+      <Celebration
+        items={celebrate}
+        units={u}
+        onClose={async () => {
+          await markCelebrated(db, celebrate.map((a) => a.key));
+          setCelebrate([]);
+        }}
+      />
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
   container: { padding: 16, paddingBottom: 40 },
+  titleRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 },
   h1: { fontSize: 32, fontWeight: '800', marginBottom: 12 },
   row: { flexDirection: 'row' },
   between: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 6 },

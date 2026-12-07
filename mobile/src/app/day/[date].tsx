@@ -5,9 +5,12 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Button } from '@/components/Button';
-import { mealsBetween, totals, type Meal } from '@/lib/db';
+import { DayWorkouts } from '@/components/DayWorkouts';
+import { loadDayTraining, type DayTraining } from '@/lib/data';
+import { getSettings, mealsBetween, totals, type Meal } from '@/lib/db';
 import { addDays, dayKey } from '@/lib/energy';
 import { Card, Stat, useTheme } from '@/lib/ui';
+import type { Units } from '@/lib/units';
 
 const r = (n: number) => Math.round(n).toLocaleString();
 
@@ -22,12 +25,20 @@ export default function DayScreen() {
   const db = useSQLiteContext();
   const t = useTheme();
   const [meals, setMeals] = useState<Meal[] | null>(null);
+  const [training, setTraining] = useState<DayTraining | null>(null);
+  const [units, setUnits] = useState<Units>('kg');
   const day = parseDayKey(date);
   const valid = /^\d{4}-\d{2}-\d{2}$/.test(date) && !Number.isNaN(day.getTime());
 
   useFocusEffect(
     useCallback(() => {
-      if (valid) mealsBetween(db, day, addDays(day, 1)).then((m) => setMeals([...m].reverse()));
+      if (!valid) return;
+      mealsBetween(db, day, addDays(day, 1)).then((m) => setMeals([...m].reverse()));
+      getSettings(db).then((s) => setUnits(s.units));
+      setTraining(null);
+      loadDayTraining(db, day)
+        .then(setTraining)
+        .catch((e: unknown) => setTraining({ entries: [], errors: [e instanceof Error ? e.message : String(e)] }));
       // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [db, date]),
   );
@@ -65,6 +76,8 @@ export default function DayScreen() {
                 <Stat label="fat" value={`${r(sum.fat_g)}g`} />
               </View>
             </Card>
+
+            <DayWorkouts title="Workouts" entries={training?.entries ?? null} errors={training?.errors ?? []} units={units} emptyText="No workouts this day." />
 
             <Card title="Meals">
               {meals.length === 0 ? (

@@ -28,6 +28,8 @@ export type SportStats = {
   longestM4w: number | null;
   swim: { avgSwolfRecent: number | null; avgSwolfBaseline: number | null; strokeRateRecent: number | null; poolLengthM: number | null } | null;
   runCadenceRecent: number | null;
+  /** Minutes in heart-rate zones 1-5 over the last 4 weeks; null if no session recorded heart rate. */
+  zones4w: number[] | null;
 };
 
 export type CardioSession = {
@@ -42,6 +44,8 @@ export type CardioSession = {
   avgHR: number | null;
   trainingEffect: number | null;
   load: number | null;
+  /** Minutes in heart-rate zones 1-5; null without heart-rate data. */
+  zones: number[] | null;
 };
 
 export type CardioSummary = {
@@ -72,6 +76,19 @@ function paceOf(sport: Sport, distanceM: number, seconds: number): number | null
   if (sport === 'swimming') return seconds / (distanceM / 100);
   if (sport === 'cycling') return distanceM / 1000 / (seconds / 3600);
   return null;
+}
+
+/** Seconds in zones 1-5 for one activity, or null if Garmin has no zone data for it. */
+export function zonesOf(a: GarminActivity): number[] | null {
+  const z = [a.hrTimeInZone_1, a.hrTimeInZone_2, a.hrTimeInZone_3, a.hrTimeInZone_4, a.hrTimeInZone_5].map((v) => v ?? 0);
+  return z.some((v) => v > 0) ? z : null;
+}
+
+/** Sums zone seconds over activities and returns whole minutes per zone, or null if none had zone data. */
+export function zoneMinutes(acts: GarminActivity[]): number[] | null {
+  const all = acts.map(zonesOf).filter((z): z is number[] => z !== null);
+  if (!all.length) return null;
+  return [0, 1, 2, 3, 4].map((i) => Math.round(all.reduce((s, z) => s + z[i], 0) / 60));
 }
 
 const mean = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null);
@@ -155,6 +172,7 @@ export function summarizeCardio(activities: GarminActivity[], opts: { now: Date;
               return c === null ? null : Math.round(c);
             })()
           : null,
+      zones4w: zoneMinutes(recent.map((x) => x.a)),
     });
   }
 
@@ -180,6 +198,7 @@ export function summarizeCardio(activities: GarminActivity[], opts: { now: Date;
     avgHR: a.averageHR ? Math.round(a.averageHR) : null,
     trainingEffect: a.aerobicTrainingEffect ?? null,
     load: a.activityTrainingLoad ? Math.round(a.activityTrainingLoad) : null,
+    zones: zoneMinutes([a]),
   }));
 
   return { sports, recent: recentSessions, rampRatio };

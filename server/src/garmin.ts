@@ -40,6 +40,12 @@ export type GarminActivity = {
   anaerobicTrainingEffect: number | null;
   activityTrainingLoad: number | null;
   vO2MaxValue: number | null;
+  /** Seconds spent in each of Garmin's 5 heart-rate zones. */
+  hrTimeInZone_1?: number | null;
+  hrTimeInZone_2?: number | null;
+  hrTimeInZone_3?: number | null;
+  hrTimeInZone_4?: number | null;
+  hrTimeInZone_5?: number | null;
 };
 
 export type GarminDaily = {
@@ -47,13 +53,25 @@ export type GarminDaily = {
   burnedActive: number | null;
   burnedResting: number | null;
   restingHR: number | null;
+  steps: number | null;
+  stepGoal: number | null;
 };
 
 type DailySummaryV2 = {
   calendarDate: string;
   calories?: { burnedResting?: number | null; burnedActive?: number | null; burnedTotal?: number | null } | null;
   heartRate?: { restingValue?: number | null } | null;
+  movement?: { steps?: { value?: number | null; goal?: number | null } | null } | null;
 };
+
+const toDaily = (d: DailySummaryV2): GarminDaily => ({
+  date: d.calendarDate,
+  burnedActive: d.calories?.burnedActive ?? null,
+  burnedResting: d.calories?.burnedResting ?? null,
+  restingHR: d.heartRate?.restingValue ?? null,
+  steps: d.movement?.steps?.value ?? null,
+  stepGoal: d.movement?.steps?.goal ?? null,
+});
 
 export type Wellness = {
   days: GarminDaily[];
@@ -92,7 +110,20 @@ export class GarminClient {
   private token: { value: string; expiresAt: number } | null = null;
   private cache = new Map<string, { at: number; data: unknown }>();
 
+  private lastClear = 0;
+
   constructor(private apiKey: string) {}
+
+  /**
+   * Forgets cached Garmin answers so the next requests fetch fresh data (the app's sync button).
+   * Ignored within 20 s of the last clear, so repeated taps can't run into Garmin's rate limit.
+   */
+  clearCache(now = Date.now()): boolean {
+    if (now - this.lastClear < 20_000) return false;
+    this.lastClear = now;
+    this.cache.clear();
+    return true;
+  }
 
   private async accessToken(): Promise<string> {
     if (this.token && this.token.expiresAt - Date.now() > 60 * 60_000) return this.token.value;
@@ -143,16 +174,17 @@ export class GarminClient {
   }
 
   /** Latest weigh-in per day, oldest first. Used instead of Apple Health when HealthKit is off. */
-  async weights(startDate: string, endDate: string): Promise<{ date: string; kg: number }[]> {
+  async weights(startDate: string, endDate: string): Promise<{ date: string; kg: number; bodyFat: number | null }[]> {
     const res = await this.get<{
-      dailyWeightSummaries?: { summaryDate: string; latestWeight?: { weight?: number | null } | null }[];
+      dailyWeightSummaries?: { summaryDate: string; latestWeight?: { weight?: number | null; bodyFat?: number | null } | null }[];
     }>(`/weight-service/weight/range/${startDate}/${endDate}`, 30 * 60_000);
     return (res?.dailyWeightSummaries ?? [])
       .filter((d) => d.latestWeight?.weight)
       .map((d) => {
         const w = d.latestWeight!.weight!;
         // The spec says kilograms; older Garmin endpoints used grams, so convert if it's clearly grams.
-        return { date: d.summaryDate, kg: w > 500 ? w / 1000 : w };
+        // Body fat % comes from a smart scale (e.g. Garmin Index); null when weight was entered by hand.
+        return { date: d.summaryDate, kg: w > 500 ? w / 1000 : w, bodyFat: d.latestWeight!.bodyFat ?? null };
       })
       .sort((a, b) => a.date.localeCompare(b.date));
   }
@@ -164,12 +196,7 @@ export class GarminClient {
       // Past days don't change; cache longer ranges for longer.
       30 * 60_000,
     );
-    return (summaries?.data ?? []).map((d) => ({
-      date: d.calendarDate,
-      burnedActive: d.calories?.burnedActive ?? null,
-      burnedResting: d.calories?.burnedResting ?? null,
-      restingHR: d.heartRate?.restingValue ?? null,
-    }));
+    return (summaries?.data ?? []).map(toDaily);
   }
 
   async wellness(startDate: string, endDate: string): Promise<Wellness> {
@@ -186,12 +213,7 @@ export class GarminClient {
       ).catch(() => null),
     ]);
     return {
-      days: (summaries?.data ?? []).map((d) => ({
-        date: d.calendarDate,
-        burnedActive: d.calories?.burnedActive ?? null,
-        burnedResting: d.calories?.burnedResting ?? null,
-        restingHR: d.heartRate?.restingValue ?? null,
-      })),
+      days: (summaries?.data ?? []).map(toDaily),
       vo2max: (maxmet ?? [])
         .filter((m) => m.generic && (m.generic.vo2MaxPreciseValue ?? m.generic.vo2MaxValue))
         .map((m) => ({ date: m.generic!.calendarDate, value: (m.generic!.vo2MaxPreciseValue ?? m.generic!.vo2MaxValue)! })),

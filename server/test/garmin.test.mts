@@ -81,3 +81,10 @@ const before = calls.length; await g.wellness('2026-11-14', '2026-12-05');
 assert(calls.length === before, 'wellness served from 5-minute cache');
 try { await new GarminClient('BAD').activities('2026-10-01', '2026-12-05'); assert(false, 'bad key throws'); }
 catch (e: any) { assert(e.status === 401 && /expired/.test(e.message), 'bad key -> clear 401 message'); }
+
+// sync button: clearing the cache makes the next request go to Garmin again; rapid repeat taps are ignored
+assert(g.clearCache(1_000_000) === true, 'sync clears the cache');
+const beforeSync = calls.length; await g.wellness('2026-11-14', '2026-12-05');
+assert(calls.length > beforeSync, 'after sync, wellness is fetched fresh from Garmin');
+assert(g.clearCache(1_010_000) === false, 'a second sync within 20 s is ignored (protects the rate limit)');
+assert(g.clearCache(1_021_000) === true, 'sync works again after 20 s');

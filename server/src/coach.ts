@@ -27,6 +27,8 @@ export const Goals = z.object({
     raceGoal: z.string(),
   }),
   notes: z.string(),
+  /** What the user is training for, most important first. */
+  training: z.array(z.enum(['endurance', 'speed', 'swim', 'strength', 'muscle', 'fatloss', 'health'])).max(7).default([]),
 });
 export type Goals = z.infer<typeof Goals>;
 
@@ -89,6 +91,8 @@ const reportSchema = obj({
 
 const SYSTEM = `You are a strength, endurance and nutrition coach inside a fitness tracking app. You review one person's
 recent data against the goals they set and tell them, plainly, whether they're on track and what to change.
+goals.training lists what they're training for, most important first (endurance = run longer, speed = run faster,
+swim, strength, muscle, fatloss, health). Lead with what matters for those and judge against them.
 
 How to judge progress (evidence-based rules of thumb; use them, but reason from the actual numbers):
 - Fat loss: about 0.5–1% of bodyweight per week is sustainable and keeps muscle. Faster usually costs muscle and adherence.

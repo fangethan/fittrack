@@ -1,8 +1,9 @@
 import type { SQLiteDatabase } from 'expo-sqlite';
 
-import { fetchGarminDaily, fetchGarminWeights, fetchStatus, fetchWellness } from './api';
+import { fetchDay, fetchGarminDaily, fetchGarminWeights, fetchStatus, fetchWellness } from './api';
 import type { Wellness } from './coach-types';
-import { getSettings, mealsBetween, type Meal, type Settings } from './db';
+import { buildDay, type DayEntry } from './day';
+import { getSettings, gymWorkoutsSince, mealsBetween, type Meal, type Settings } from './db';
 import { adaptiveTdee, addDays, dayKey, startOfDay, weightTrendKgPerDay, type AdaptiveTdee, type DayEnergy, type WeightPoint } from './energy';
 import { health } from './health';
 
@@ -20,7 +21,7 @@ async function loadWeights(from: Date, to: Date, healthOk: boolean, garmin: bool
   return fromGarmin
     .map((w) => {
       const [y, m, d] = w.date.split('-').map(Number);
-      return { date: new Date(y, m - 1, d, 8), kg: w.kg }; // morning of that day
+      return { date: new Date(y, m - 1, d, 8), kg: w.kg, bodyFat: w.bodyFat ?? null }; // morning of that day
     })
     .filter((w) => w.date >= from && w.date < to);
 }
@@ -149,4 +150,22 @@ export async function loadEnergyData(db: SQLiteDatabase, historyDays = 21): Prom
     burnSource,
     wellness,
   };
+}
+
+export type DayTraining = { entries: DayEntry[]; errors: string[] };
+
+/**
+ * Everything trained on one day. Gym workouts come from Hevy's API when the server has a Hevy Pro key,
+ * otherwise from the imported Hevy export.
+ */
+export async function loadDayTraining(db: SQLiteDatabase, day: Date): Promise<DayTraining> {
+  const from = startOfDay(day);
+  const to = addDays(from, 1);
+  const [remote, imported] = await Promise.all([
+    fetchDay(dayKey(from)).catch((e: unknown) => ({ garmin: null, gym: null, garminError: e instanceof Error ? e.message : String(e), hevyError: null })),
+    gymWorkoutsSince(db, from),
+  ]);
+  const gym = remote.gym ?? imported.filter((w) => new Date(w.start_time) < to);
+  const errors = [remote.garminError, remote.hevyError].filter((e): e is string => !!e);
+  return { entries: buildDay(remote.garmin ?? [], gym), errors };
 }

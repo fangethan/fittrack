@@ -1,6 +1,7 @@
 import { StyleSheet, Text, View } from 'react-native';
 
 import type { CardioSummary, Sport, SportStats } from '@/lib/coach-types';
+import { ZoneBar, ZoneBreakdown } from '@/components/HeartZones';
 import { Card, Stat, useTheme } from '@/lib/ui';
 import { fmtDistance, fmtDuration, fmtRunPace, type Units } from '@/lib/units';
 
@@ -25,7 +26,7 @@ function paceDelta(s: SportStats): { text: string; good: boolean } | null {
   return { text: `${Math.abs(pct).toFixed(0)}% ${faster ? 'faster' : 'slower'} than the 4 weeks before`, good: faster };
 }
 
-export function CardioView({ data, units: u }: { data: CardioSummary; units: Units }) {
+export function CardioView({ data, units: u, first }: { data: CardioSummary; units: Units; first?: Sport | null }) {
   const t = useTheme();
 
   if (!data.sports.length) {
@@ -52,7 +53,7 @@ export function CardioView({ data, units: u }: { data: CardioSummary; units: Uni
         </Card>
       ) : null}
 
-      {data.sports.map((s) => {
+      {[...data.sports].sort((a, b) => Number(b.sport === first) - Number(a.sport === first)).map((s) => {
         const maxDist = Math.max(1, ...s.weeks.map((w) => w.distanceM));
         const delta = paceDelta(s);
         return (
@@ -112,11 +113,15 @@ export function CardioView({ data, units: u }: { data: CardioSummary; units: Uni
                 {s.swim.poolLengthM ? ` Pool: ${s.swim.poolLengthM} m.` : ''} Only compare SWOLF within the same stroke and pool.
               </Text>
             ) : null}
+            {s.zones4w ? <ZoneBreakdown minutes={s.zones4w} /> : null}
           </Card>
         );
       })}
 
       <Card title="Recent sessions">
+        <Text style={{ color: t.muted, fontSize: 12, marginBottom: 4 }}>
+          Bars show time in heart-rate zones: grey warm up, blue easy, green aerobic, orange threshold, red maximum.
+        </Text>
         {data.recent.map((a) => (
           <View key={a.id} style={[styles.session, { borderColor: t.border }]}>
             <View style={{ flex: 1 }}>
@@ -126,6 +131,11 @@ export function CardioView({ data, units: u }: { data: CardioSummary; units: Uni
                 {a.minutes} min{a.avgHR ? ` · ${a.avgHR} bpm` : ''}
                 {a.trainingEffect ? ` · TE ${a.trainingEffect.toFixed(1)}` : ''}
               </Text>
+              {a.zones ? (
+                <View style={{ marginTop: 6, marginRight: 16 }}>
+                  <ZoneBar minutes={a.zones} height={6} />
+                </View>
+              ) : null}
             </View>
             <View style={{ alignItems: 'flex-end' }}>
               <Text style={{ color: t.text, fontVariant: ['tabular-nums'] }}>{a.distanceM ? fmtDistance(a.distanceM, u) : '—'}</Text>

@@ -1,5 +1,6 @@
-import type { CardioSummary, CoachReport, CoachRequest, Wellness } from './coach-types';
+import type { CardioSummary, CoachReport, CoachRequest, RecordsSummary, Wellness } from './coach-types';
 import type { AiModel, MealItem, SavedFood } from './db';
+import type { DayResponse } from './day';
 import type { ImportedWorkout } from './hevyCsv';
 import type { TrainingSummary } from './training';
 
@@ -62,7 +63,7 @@ export const fetchImportedSummary = (workouts: ImportedWorkout[], weeks = 8) =>
 export const fetchCardioSummary = (weeks = 8) => call<CardioSummary>(`/v1/cardio/summary?weeks=${weeks}&tzOffset=${tzOffset()}`);
 export const fetchGarminDaily = (days: number) => call<Wellness['days']>(`/v1/garmin/daily?days=${days}&tzOffset=${tzOffset()}`);
 export const fetchGarminWeights = (days: number) =>
-  call<{ date: string; kg: number }[]>(`/v1/garmin/weights?days=${Math.min(days, 366)}&tzOffset=${tzOffset()}`);
+  call<{ date: string; kg: number; bodyFat?: number | null }[]>(`/v1/garmin/weights?days=${Math.min(days, 366)}&tzOffset=${tzOffset()}`);
 export const fetchWellness = (days = 21) => call<Wellness>(`/v1/garmin/wellness?days=${days}&tzOffset=${tzOffset()}`);
 
 export type ServerStatus = { hevy: boolean; garmin: boolean; ai: boolean; flashExhaustedUntil?: number | null };
@@ -79,3 +80,11 @@ export function fetchStatus(fresh = false) {
 
 export const requestCoaching = (req: Omit<CoachRequest, 'tzOffset'>) =>
   call<CoachReport>('/v1/coach', { method: 'POST', body: { ...req, tzOffset: tzOffset() } });
+
+/** Asks the server to drop its cached Garmin data, so the next loads fetch fresh numbers. */
+export const syncNow = () => call<{ garmin: boolean; cleared: boolean; syncedAt: number }>('/v1/sync', { method: 'POST' });
+
+/** Best runs, swims, rides and step days from Garmin, plus totals for badges. */
+/** Garmin activities and Hevy (Pro) workouts on one local day, YYYY-MM-DD. */
+export const fetchDay = (date: string) => call<DayResponse>(`/v1/day?date=${date}&tzOffset=${tzOffset()}`);
+export const fetchRecords = () => call<RecordsSummary>(`/v1/records?tzOffset=${tzOffset()}`);
