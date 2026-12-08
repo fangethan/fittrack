@@ -116,9 +116,9 @@ assert(nextPacificMidnight(Date.parse('2026-07-01T06:30:00Z')) === Date.parse('2
 // 8. Meal photo end to end: image + text parts sent, model info returned
 resetQuotaState();
 let seen: GenerateRequest | null = null;
-setGenerator(async (req) => { seen = req; return JSON.stringify({ label: 'Toast', notes: '', items: [{ name: 'Toast', portion: '1 slice', grams: 30, calories: 80, protein_g: 3, carbs_g: 15, fat_g: 1, saved_food_id: null }] }); });
+setGenerator(async (req) => { seen = req; return JSON.stringify({ label: 'Toast', notes: '', items: [{ name: 'Toast', portion: '1 slice', grams: 30, kcal_100g: 266, protein_100g: 9, carbs_100g: 49, fat_100g: 3.3, saved_food_id: null, product_search: null, label_code: null }] }); });
 const meal = await analyzeMealPhoto('A'.repeat(200), 'image/jpeg', undefined, [], 'flash');
 const s = seen as GenerateRequest | null;
 assert(s?.input[0].type === 'image' && (s.input[0] as { mime_type: string }).mime_type === 'image/jpeg' && s.input[1].type === 'text', 'photo request sends image then text');
-assert(meal.items[0].calories === 80 && meal.ai.model === 'flash' && meal.ai.fellBack === false, 'meal result carries the model that answered');
+assert(meal.items[0].calories === 80 && meal.items[0].protein_g === 2.7 && meal.ai.model === 'flash' && meal.ai.fellBack === false, 'meal result: per-100 g values become totals for the grams, and carries the model that answered');
 setGenerator(null);

@@ -11,15 +11,33 @@ const APP_TOKEN = process.env.EXPO_PUBLIC_APP_TOKEN ?? '';
 
 const tzOffset = () => new Date().getTimezoneOffset();
 
-async function call<T>(path: string, init?: { method?: string; body?: unknown }): Promise<T> {
-  const res = await fetch(`${API_URL}${path}`, {
-    method: init?.method ?? 'GET',
-    headers: {
-      Authorization: `Bearer ${APP_TOKEN}`,
-      ...(init?.body ? { 'Content-Type': 'application/json' } : {}),
-    },
-    body: init?.body ? JSON.stringify(init.body) : undefined,
-  });
+/** Shown when the phone can't reach the server, e.g. away from home Wi-Fi without Tailscale. */
+export const OFFLINE_MESSAGE = "Can't reach your FitTrack server. Check that your Mac is on and Tailscale is connected on this phone.";
+
+/** Ordinary requests give up after this long; AI requests get longer (the server allows itself about a minute). */
+const TIMEOUT_MS = 15_000;
+const AI_TIMEOUT_MS = 90_000;
+
+async function call<T>(path: string, init?: { method?: string; body?: unknown; timeoutMs?: number }): Promise<T> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), init?.timeoutMs ?? TIMEOUT_MS);
+  let res: Response;
+  try {
+    res = await fetch(`${API_URL}${path}`, {
+      method: init?.method ?? 'GET',
+      headers: {
+        Authorization: `Bearer ${APP_TOKEN}`,
+        ...(init?.body ? { 'Content-Type': 'application/json' } : {}),
+      },
+      body: init?.body ? JSON.stringify(init.body) : undefined,
+      signal: controller.signal,
+    });
+  } catch {
+    // Timed out, or no route to the server at all.
+    throw new Error(OFFLINE_MESSAGE);
+  } finally {
+    clearTimeout(timer);
+  }
   if (!res.ok) {
     let msg = `Request failed (${res.status})`;
     try {
@@ -51,10 +69,10 @@ export function aiNote(ai: AiInfo | undefined): string | null {
 export type MealAnalysis = { label: string; items: MealItem[]; notes: string; ai?: AiInfo };
 
 export const analyzeMealPhoto = (imageBase64: string, hint: string | undefined, savedFoods: SavedFood[], model: AiModel) =>
-  call<MealAnalysis>('/v1/meals/analyze', { method: 'POST', body: { imageBase64, mediaType: 'image/jpeg', hint, savedFoods, model } });
+  call<MealAnalysis>('/v1/meals/analyze', { method: 'POST', body: { imageBase64, mediaType: 'image/jpeg', hint, savedFoods, model }, timeoutMs: AI_TIMEOUT_MS });
 
 export const estimateMealText = (text: string, savedFoods: SavedFood[], model: AiModel) =>
-  call<MealAnalysis>('/v1/meals/estimate-text', { method: 'POST', body: { text, savedFoods, model } });
+  call<MealAnalysis>('/v1/meals/estimate-text', { method: 'POST', body: { text, savedFoods, model }, timeoutMs: AI_TIMEOUT_MS });
 
 export const fetchTrainingSummary = (weeks = 8) => call<TrainingSummary>(`/v1/training/summary?weeks=${weeks}&tzOffset=${tzOffset()}`);
 /** Gym stats from workouts imported from a Hevy export (sent from the phone; nothing is stored on the server). */
@@ -79,7 +97,7 @@ export function fetchStatus(fresh = false) {
 }
 
 export const requestCoaching = (req: Omit<CoachRequest, 'tzOffset'>) =>
-  call<CoachReport>('/v1/coach', { method: 'POST', body: { ...req, tzOffset: tzOffset() } });
+  call<CoachReport>('/v1/coach', { method: 'POST', body: { ...req, tzOffset: tzOffset() }, timeoutMs: AI_TIMEOUT_MS });
 
 /** Asks the server to drop its cached Garmin data, so the next loads fetch fresh numbers. */
 export const syncNow = () => call<{ garmin: boolean; cleared: boolean; syncedAt: number }>('/v1/sync', { method: 'POST' });

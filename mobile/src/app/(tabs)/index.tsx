@@ -12,7 +12,7 @@ import { StepsCard } from '@/components/StepsCard';
 import { SyncButton } from '@/components/SyncButton';
 import { TrophiesCard } from '@/components/TrophiesCard';
 import { refreshAchievements } from '@/lib/achievements';
-import { fetchCardioSummary } from '@/lib/api';
+import { fetchCardioSummary, OFFLINE_MESSAGE } from '@/lib/api';
 import type { CardioSummary } from '@/lib/coach-types';
 import { activeFocus, focusMetrics } from '@/lib/focus';
 import { loadGymSummary } from '@/lib/hevyImport';
@@ -158,6 +158,7 @@ export default function Dashboard() {
           <SyncButton onSynced={load} />
         </View>
         {error ? <Text style={{ color: t.bad, marginBottom: 12 }}>{error}</Text> : null}
+        {data.offline ? <Text style={{ color: t.warn, marginBottom: 12 }}>{`${OFFLINE_MESSAGE} Showing what's saved on this phone.`}</Text> : null}
         {!data.burnSource ? (
           <Card>
             <Text style={{ color: t.text }}>

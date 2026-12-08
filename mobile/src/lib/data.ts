@@ -37,6 +37,8 @@ export type EnergyData = {
   adaptive: AdaptiveTdee | null;
   burnSource: 'Garmin' | string | null;
   wellness: Wellness | null;
+  /** True when the server couldn't be reached, so only data saved on the phone is shown. */
+  offline: boolean;
 };
 
 /**
@@ -91,12 +93,14 @@ export async function loadEnergyData(db: SQLiteDatabase, historyDays = 21): Prom
   const tomorrow = addDays(today, 1);
   const from = addDays(today, -historyDays);
 
-  const [meals, settings, healthOk, status] = await Promise.all([
+  const [meals, settings, healthOk, rawStatus] = await Promise.all([
     mealsBetween(db, from, tomorrow),
     getSettings(db),
     health.isAvailable().catch(() => false),
-    fetchStatus().catch(() => ({ hevy: false, garmin: false, ai: false })),
+    fetchStatus().catch(() => null),
   ]);
+  const offline = rawStatus === null;
+  const status = rawStatus ?? { hevy: false, garmin: false, ai: false };
 
   const [wellness, healthBurns, weights] = await Promise.all([
     status.garmin ? fetchWellness(historyDays + 1).catch(() => null) : Promise.resolve(null),
@@ -149,6 +153,7 @@ export async function loadEnergyData(db: SQLiteDatabase, historyDays = 21): Prom
     adaptive: adaptiveTdee(days, weights.filter((w) => w.date >= from)),
     burnSource,
     wellness,
+    offline,
   };
 }
 
