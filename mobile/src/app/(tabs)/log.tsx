@@ -10,14 +10,13 @@ import { Button, Segmented } from '@/components/Button';
 import { FoodPicker } from '@/components/FoodPicker';
 import { MealEditor } from '@/components/MealEditor';
 import { aiNote, analyzeMealPhoto, estimateMealText, type AiInfo } from '@/lib/api';
-import { addMeal, foodToItem, getSettings, listFoods, type MealItem } from '@/lib/db';
+import { addMeal, blankItem, foodToItem, getSettings, listFoods, type MealItem } from '@/lib/db';
 import { dayKey } from '@/lib/energy';
 import { Card, useTheme } from '@/lib/ui';
 
 type Mode = 'photo' | 'describe' | 'foods' | 'manual';
 type Draft = { label: string; items: MealItem[]; notes?: string; ai?: AiInfo; key: number };
 
-const BLANK: MealItem = { name: '', portion: '', grams: 100, calories: 0, protein_g: 0, carbs_g: 0, fat_g: 0, saved_food_id: null };
 
 /** Opened as /log?date=YYYY-MM-DD from History to add food to a past day. */
 function pastDate(param: string | undefined): Date | null {
@@ -49,7 +48,7 @@ export default function LogMeal() {
   const switchMode = (m: Mode) => {
     reset();
     setMode(m);
-    if (m === 'manual') setDraft({ label: '', items: [BLANK], key: Date.now() });
+    if (m === 'manual') setDraft({ label: '', items: [blankItem()], key: Date.now() });
     if (m === 'foods') setPicker(true);
   };
 

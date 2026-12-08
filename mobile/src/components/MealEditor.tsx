@@ -2,7 +2,7 @@ import { useSQLiteContext } from 'expo-sqlite';
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
-import { foodToItem, saveFood, totals, type MealItem } from '@/lib/db';
+import { blankItem, foodToItem, saveFood, totals, type MealItem } from '@/lib/db';
 import { Card, Stat, useTheme } from '@/lib/ui';
 
 import { Button } from './Button';
@@ -23,7 +23,6 @@ const scale = (base: MealItem, grams: number): MealItem => {
   return { ...base, grams, calories: base.calories * f, protein_g: base.protein_g * f, carbs_g: base.carbs_g * f, fat_g: base.fat_g * f };
 };
 
-const BLANK: MealItem = { name: '', portion: '', grams: 100, calories: 0, protein_g: 0, carbs_g: 0, fat_g: 0, saved_food_id: null };
 
 export function MealEditor({
   initialLabel,
@@ -136,7 +135,7 @@ export function MealEditor({
           </View>
         ))}
         <View style={styles.addRow}>
-          <Button small variant="secondary" title="+ Add item" onPress={() => setRows((rs) => [...rs, mkRow(BLANK, true)])} />
+          <Button small variant="secondary" title="+ Add item" onPress={() => setRows((rs) => [...rs, mkRow(blankItem(), true)])} />
           <Button small variant="secondary" title="+ From My foods" onPress={() => setPicker(true)} />
         </View>
         {notes ? <Text style={[styles.note, { color: t.muted }]}>{notes}</Text> : null}

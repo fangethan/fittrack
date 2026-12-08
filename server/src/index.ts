@@ -68,12 +68,15 @@ const AnalyzeBody = z.object({
   model: z.enum(['flash', 'flash-lite']).default('flash'),
 });
 
+/** The phone's region from its Accept-Language header (iOS sends e.g. "en-AU,en;q=0.9"), used to pick local product labels. */
+const regionOf = (acceptLanguage: string | undefined) => acceptLanguage?.split(',')[0]?.trim().match(/^[a-z]{2,3}[-_]([A-Za-z]{2})\b/)?.[1]?.toUpperCase() ?? null;
+
 app.post('/v1/meals/analyze', bodyLimit({ maxSize: 8 * 1024 * 1024 }), async (c) => {
   const parsed = AnalyzeBody.safeParse(await c.req.json().catch(() => null));
   if (!parsed.success) return c.json({ error: 'Invalid request body' }, 400);
   const { imageBase64, mediaType, hint, savedFoods, model } = parsed.data;
   try {
-    return c.json(await analyzeMealPhoto(imageBase64, mediaType, hint, savedFoods, model));
+    return c.json(await analyzeMealPhoto(imageBase64, mediaType, hint, savedFoods, model, regionOf(c.req.header('accept-language'))));
   } catch (e) {
     return handleError(c, e);
   }
@@ -89,7 +92,7 @@ app.post('/v1/meals/estimate-text', bodyLimit({ maxSize: 512 * 1024 }), async (c
   const parsed = TextBody.safeParse(await c.req.json().catch(() => null));
   if (!parsed.success) return c.json({ error: 'Invalid request body' }, 400);
   try {
-    return c.json(await estimateMealText(parsed.data.text, parsed.data.savedFoods, parsed.data.model));
+    return c.json(await estimateMealText(parsed.data.text, parsed.data.savedFoods, parsed.data.model, regionOf(c.req.header('accept-language'))));
   } catch (e) {
     return handleError(c, e);
   }
@@ -291,7 +294,9 @@ app.post('/v1/coach', bodyLimit({ maxSize: 4 * 1024 * 1024 }), async (c) => {
 });
 
 const port = Number(process.env.PORT ?? 8787);
-// 0.0.0.0 so a phone on the same Wi-Fi can reach your laptop during development.
-serve({ fetch: app.fetch, port, hostname: '0.0.0.0' }, (info) => {
-  console.log(`fittrack server listening on http://localhost:${info.port} (ai: ${aiEnabled()}, hevy: ${!!hevy}, garmin: ${!!garmin})`);
+// Only this Mac by default: Tailscale Serve forwards the phone's requests here. HOST=0.0.0.0 opens it to the local
+// network instead (for reaching it over home Wi-Fi), which also exposes it on any other network the Mac joins.
+const hostname = process.env.HOST || '127.0.0.1';
+serve({ fetch: app.fetch, port, hostname }, (info) => {
+  console.log(`fittrack server listening on http://${hostname}:${info.port} (ai: ${aiEnabled()}, hevy: ${!!hevy}, garmin: ${!!garmin})`);
 });

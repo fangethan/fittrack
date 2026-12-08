@@ -25,10 +25,11 @@ server/   Hono API that holds your API keys and calls Google Gemini, Garmin and 
 | Need | Cost | Why |
 |---|---|---|
 | **Free Apple Account** (iPhone) | Free | Signs the app onto your own iPhone. The app stops opening after **7 days**; plug in and rebuild to refresh it. |
-| **Google Gemini API key** | Free tier (Flash ≈ 20 requests/day, Flash-Lite ≈ 500/day) | Food estimates and coaching. Optional: without it, log food manually. |
+| **Google Gemini API key** | Free tier (Flash: 20 requests/day; Flash-Lite: much more) | Food estimates and coaching. Optional: without it, log food manually. |
 | **Garmin Personal API key** | Free | Cardio, recovery, calories burned |
 | **Hevy Pro + API key** | Hevy subscription | Gym stats (optional) |
 | **Node.js 22.13 or newer** on your Mac | Free | Expo SDK 58 requires it (`node -v` to check) |
+| **Tailscale** on your Mac and phone | Free | Reach the server on your Mac from anywhere, not just home Wi-Fi |
 | **Xcode** (iPhone) or **Android Studio** (Android) | Free | Building the app onto your phone |
 
 ### 1. Server
@@ -49,10 +50,11 @@ Fill in `.env`:
 | `GARMIN_API_KEY` | Garmin Connect **website** → Settings → [Personal API Key](https://connect.garmin.com/app/settings/personalApiToken) → Create Key. Shown once; it expires after the period you pick (max 1 year). |
 | `HEVY_API_KEY` | [developers.hevy.com/api-key](https://developers.hevy.com/api-key) |
 
-**AI model (Settings → AI model in the app):** *Flash* is more accurate but has a small free daily limit; when it runs out,
-FitTrack switches to *Flash-Lite* automatically until the quota resets at midnight US Pacific (evening in Australia).
-Pick *Flash-Lite* to always use the model with the bigger free limit. Free-tier limits are set by Google, change without
-notice, and are shown for your project at [aistudio.google.com](https://aistudio.google.com) (rate limits page).
+**AI model (Settings → AI model in the app):** *Flash* is more accurate but the free tier allows only 20 requests a day,
+and free requests are served last, so Flash is often busy. FitTrack waits up to 15 s (25 s for photos) and then lets
+*Flash-Lite* answer; once the daily limit is used up it skips Flash until midnight US Pacific (evening in Australia).
+Pick *Flash-Lite* for fast answers every time. Limits are set by Google and change without notice; your project's
+current limits are on [aistudio.google.com](https://aistudio.google.com) (rate limits page).
 
 ### 2. App
 
@@ -63,20 +65,38 @@ npm install --legacy-peer-deps
 ```
 
 In `.env.local`:
-- `EXPO_PUBLIC_API_URL`: your Mac's Wi-Fi IP (System Settings → Wi-Fi → Details), e.g. `http://192.168.1.50:8787`
+- `EXPO_PUBLIC_API_URL`: where the phone finds the server. Use your Mac's Tailscale HTTPS address (step 3), e.g. `https://your-mac.tailXXXX.ts.net`. For home Wi-Fi only, `http://Your-Mac-Name.local:8787` also works if you set `HOST=0.0.0.0` in `server/.env`.
 - `EXPO_PUBLIC_APP_TOKEN`: the same value as `APP_TOKEN` in `server/.env`
 - `APP_ID`: something unique to you, e.g. `com.yourname.fittrack`. Apple rejects `com.example` IDs.
 - `USE_HEALTHKIT`: leave at `0`. Apple Health on iPhone needs the paid Apple Developer Program ($99/year), so it's off by default and Garmin supplies weight and calories burned instead. If you ever pay for the program, set it to `1` and rebuild.
 
+Values in `.env.local` are built into the app, so rebuild after changing them.
+
 The health libraries are native code, so the app **does not run in Expo Go**. You need a development build:
 
-- **iPhone:** in Xcode → Settings → Accounts, add your Apple Account (free). Plug in the phone, then `npx expo run:ios --device` and pick your "Personal Team" when asked. On the phone, turn on Developer Mode (Settings → Privacy & Security) and trust your developer certificate (Settings → General → VPN & Device Management). Free builds expire after 7 days; run the same command again to refresh.
+- **iPhone:** in Xcode → Settings → Accounts, add your Apple Account (free). Plug in and unlock the phone, then `npx expo run:ios --device --configuration Release` and pick your "Personal Team" when asked. A Release build has the app code built in, so it runs without your Mac's dev server; only the API server needs to be running. On the phone, turn on Developer Mode (Settings → Privacy & Security) and trust your developer certificate (Settings → General → VPN & Device Management). Free builds expire after 7 days; run the same command again to refresh.
 - **Android:** turn on USB debugging, then `npx expo run:android --device`.
 - **Cloud builds** (`eas build`) for iPhone need the paid program, so use the local command above.
 
-Keep the phone on the same Wi-Fi as your Mac, with the server running.
+### 3. Use it away from home (Tailscale)
 
-### 3. Phone and accounts
+The server runs on your Mac, so the phone needs a private route to it:
+
+1. Install Tailscale on the Mac (`brew install --cask tailscale-app`) and on the iPhone (App Store). Sign in to the same account on both.
+2. In the [Tailscale admin console → DNS](https://login.tailscale.com/admin/dns), turn on **HTTPS Certificates**. iOS blocks plain `http://` to most addresses, so the app needs HTTPS.
+3. On the Mac, serve the API over HTTPS to your own devices only:
+   ```bash
+   /Applications/Tailscale.app/Contents/MacOS/Tailscale serve --bg 8787
+   ```
+   It prints your address, e.g. `https://your-mac.tailXXXX.ts.net`. Put that in `EXPO_PUBLIC_API_URL` and rebuild. The setting survives restarts.
+4. Keep the Mac awake while you're out (System Settings → Battery → Options → prevent automatic sleeping when the display is off). If the app can't reach the server it says so and shows what's saved on the phone.
+
+### Day to day
+
+- **Start the server** after a restart: `cd server && npm run dev` (leave the window open).
+- **Reinstall the app** every 7 days, or after app code changes: plug in and unlock the phone, then from `mobile/` run `npx expo run:ios --device --configuration Release`. Server-only changes apply without a reinstall.
+
+### 4. Phone and accounts
 
 1. **Weigh-ins:** use a Garmin scale, or log your weight in the Garmin Connect app. FitTrack reads it from Garmin. (On Android, or iPhone with `USE_HEALTHKIT=1`, it also reads Health Connect / Apple Health: Settings → Connect.)
 2. **FitTrack → Settings → Edit goals**: set your goal, target weight, protein, gym and cardio targets.
@@ -91,7 +111,8 @@ Keep the phone on the same Wi-Fi as your Mac, with the server running.
 - **Hard sets** = every set except warm-ups. A muscle gets 1 set when it's the exercise's primary muscle and 0.5 when secondary.
 - **Estimated 1RM** = weight × (1 + reps/30) on sets of 12 reps or fewer; trend = best in the last 2 weeks vs 4–6 weeks ago.
 - **Cardio pace trend** = last 4 weeks vs the 4 before. **Load ramp** = cardio time in the last 7 days ÷ weekly average of the 4 weeks before.
-- Garmin and Hevy responses are cached on the server for 5 minutes.
+- **Food estimates:** the AI lists each food with its grams and nutrition per 100 g, and the server does the maths, so changing grams rescales correctly. Mixed dishes are split into parts (rice, meat, egg, oil) that can be adjusted separately. Branded products are looked up in [Open Food Facts](https://world.openfoodfacts.org) and the label values are used when one matches; the notes say so. Calories are never allowed below what the protein, carbs and fat imply.
+- Garmin and Hevy responses are cached on the server: 1 minute when the range includes today (so new watch data shows up quickly), 5–30 minutes for past days. Label lookups are cached for a day.
 
 ## Notes
 
@@ -101,6 +122,7 @@ Keep the phone on the same Wi-Fi as your Mac, with the server running.
 
 ## Ideas for later
 
-- Easy/hard (80/20) split for runs using heart-rate zones
-- CSS test tracking for swimmers; RPE and PRs from Hevy
-- Barcode scanning; weekly coaching sent as a notification
+- Use the label's pack size when no amount is given; barcode scanning for packaged food
+- Effort (RPE) from Hevy, and CSS test tracking for swimmers
+- Skip a busy AI model for a while instead of waiting on it every time; Gemini 4 Hydrogen (free, but often busy)
+- Weekly coaching sent as a notification

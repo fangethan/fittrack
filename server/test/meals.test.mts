@@ -1,15 +1,30 @@
 import { setGenerator, resetQuotaState, type GenerateRequest } from '../src/ai.ts';
-import { clearFoodCache, setFoodFetcher, toLabel } from '../src/foodDb.ts';
+import { clearFoodCache, countryTag, packGrams, searchLabels, searchVariants, setFoodFetcher, toLabel } from '../src/foodDb.ts';
 import { checkPer100, estimateMealText, finalize } from '../src/meals.ts';
 const assert = (c: boolean, m: string) => { if (!c) { console.error('FAIL', m); process.exitCode = 1; } else console.log('ok  ', m); };
 
 // --- label sanity filter (real Open Food Facts entries for YoPRO mango) ---
-const good = { code: '9344962002179', product_name: 'Mango Yoghurt', brands: 'Danone, YoPro', quantity: '150g', nutriments: { 'energy-kcal_100g': 62.9, proteins_100g: 10, carbohydrates_100g: 4.8, fat_100g: 0.333 } };
+const good = { code: '9344962002179', product_name: 'Mango Yoghurt', brands: 'Danone, YoPro', quantity: '150g', countries_tags: ['en:australia'], nutriments: { 'energy-kcal_100g': 62.9, proteins_100g: 10, carbohydrates_100g: 4.8, fat_100g: 0.333 } };
 const bad = { code: '9344962001677', product_name: 'Mango Yoghurt', brands: 'Danone YoPRO', quantity: '175mg', nutriments: { 'energy-kcal_100g': 165, proteins_100g: 9.5, carbohydrates_100g: 3.8, fat_100g: 0.5 } };
 assert(toLabel(good)?.kcal_100g === 62.9, 'consistent label entry kept');
 assert(toLabel(bad) === null, 'entry whose calories contradict its macros (165 vs ~58 kcal) dropped');
 assert(toLabel({ code: '1', nutriments: { proteins_100g: 1 } }) === null, 'incomplete entry dropped');
 assert(Math.round(toLabel({ ...good, nutriments: { energy_100g: 263, proteins_100g: 10, carbohydrates_100g: 4.8, fat_100g: 0.3 } })!.kcal_100g) === 63, 'kJ-only entry converted to kcal');
+
+// --- country: local products only, when there are any ---
+const polish = { code: '5900643052341', product_name: 'Jogurt pitny proteinowy o smaku mango', brands: 'YoPRO', quantity: '270 g', countries_tags: ['en:poland'], nutriments: { 'energy-kcal_100g': 60, proteins_100g: 8.3, carbohydrates_100g: 5.5, fat_100g: 0.5 } };
+assert(countryTag('AU') === 'en:australia' && countryTag('us') === 'en:united-states' && countryTag('x') === null, 'region code -> database country tag');
+clearFoodCache();
+setFoodFetcher(async () => ({ ok: true, json: async () => ({ products: [polish, good] }) }));
+assert((await searchLabels('YoPRO mango', { country: 'AU' })).map((p) => p.code).join() === '9344962002179', 'in Australia: the Polish 270 g drink is left out');
+assert((await searchLabels('YoPRO mango', { country: 'NZ' })).length === 2, 'no local product: all results kept');
+assert((await searchLabels('YoPRO mango')).length === 2, 'no region known: all results kept');
+clearFoodCache();
+
+// --- search variants: filler words and extra words dropped ---
+const v = searchVariants('YoPRO Premium Mango pouch');
+assert(v[0] === 'YoPRO Premium Mango pouch' && v[1] === 'YoPRO Mango', 'filler words ("Premium", "pouch") dropped on the second try');
+assert(searchVariants('YoPRO Perform mango passionfruit').includes('YoPRO Perform mango') && searchVariants('a b c d e f g').length <= 5, 'shorter searches tried next, at most 5');
 
 // --- calories can't be below what the macros imply ---
 assert(checkPer100({ kcal: 100, protein: 10, carbs: 20, fat: 10 }).kcal === 210, 'too-low calories lifted to 4/4/9');
@@ -23,6 +38,17 @@ assert(f.items[0].calories === 320 && f.items[0].protein_g === 60, 'saved food: 
 assert(f.items[1].calories === 94 && f.items[1].protein_g === 15 && f.items[1].carbs_g === 7.2 && f.items[1].fat_g === 0.5, 'label match: 150 g pouch = 94 kcal, 15 g protein (official label)');
 assert(f.notes.includes('Open Food Facts') && f.notes.includes('150g'), 'notes say where the label values came from');
 assert(finalize({ label: 'L', notes: '', items: [item({ label_code: 'unknown' })] }, [], []).items[0].calories === 100, 'unknown label code: model estimate used');
+
+// --- pack size from the label ---
+assert(packGrams('150g') === 150 && packGrams('6 x 150 g') === 150 && packGrams('1,25 L') === 1250 && packGrams('330ml') === 330, 'pack sizes read from label quantities');
+assert(packGrams('175mg') === null && packGrams(null) === null && packGrams('1 pouch') === null, 'missing or implausible pack sizes ignored');
+const pouch = (o: Partial<Record<string, unknown>>) => finalize({ label: 'L', notes: '', items: [item({ label_code: '9344962002179', ...o })] }, [], [toLabel(good)!]).items[0];
+let it = pouch({ grams: 160 });
+assert(it.grams === 150 && it.calories === 94 && it.portion === '1 pack (150 g each)', 'label matched, no weight given: the 150 g pack size beats the AI\'s 160 g guess');
+it = pouch({ grams: 160, packs: 2 });
+assert(it.grams === 300 && it.calories === 189, '2 pouches: twice the pack size');
+it = pouch({ grams: 200, weight_stated: true });
+assert(it.grams === 200 && it.calories === 126, 'user said "200 g": their weight is kept');
 
 // --- end to end: branded item looked up, second pass picks the label ---
 resetQuotaState();

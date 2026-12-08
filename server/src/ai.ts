@@ -121,8 +121,15 @@ const isDaily = (e: unknown) => /PerDay|per day|daily/i.test(errorText(e));
 /** Flash's daily quota is spent until this time, so skip straight to Flash-Lite (failed calls count against quota too). */
 let flashOutUntil = 0;
 export const flashExhaustedUntil = () => (Date.now() < flashOutUntil ? flashOutUntil : null);
+/**
+ * After Flash is slow or overloaded, skip it for this long. Free-tier Flash tends to stay busy for a while, and waiting
+ * 15-25 s for it to fail on every meal is what made estimates slow.
+ */
+export const FLASH_BUSY_SKIP_MS = 15 * 60 * 1000;
+let flashBusyUntil = 0;
 export function resetQuotaState() {
   flashOutUntil = 0;
+  flashBusyUntil = 0;
 }
 
 /** `flashBackAt`: when Flash's daily quota returns, if it's currently used up. */
@@ -138,8 +145,9 @@ export async function structuredCall(opts: {
 }): Promise<AiResult> {
   const start = Date.now();
   const flashOut = opts.prefer === 'flash' && Date.now() < flashOutUntil;
-  const order: ModelPref[] = opts.prefer === 'flash' && !flashOut ? ['flash', 'flash-lite'] : ['flash-lite'];
-  let reason: FallbackReason = flashOut ? 'quota' : null;
+  const flashBusy = opts.prefer === 'flash' && !flashOut && Date.now() < flashBusyUntil;
+  const order: ModelPref[] = opts.prefer === 'flash' && !flashOut && !flashBusy ? ['flash', 'flash-lite'] : ['flash-lite'];
+  let reason: FallbackReason = flashOut ? 'quota' : flashBusy ? 'slow' : null;
   for (const model of order) {
     let text: string | null;
     const left = TOTAL_BUDGET_MS - (Date.now() - start);
@@ -152,7 +160,8 @@ export async function structuredCall(opts: {
       if (isTimeout(e) || isBusy(e)) {
         if (model === 'flash' && order.length > 1) {
           reason = 'slow';
-          continue; // Flash is slow or overloaded right now: let Flash-Lite answer this one
+          flashBusyUntil = Date.now() + FLASH_BUSY_SKIP_MS;
+          continue; // Flash is slow or overloaded right now: Flash-Lite answers, and the next few minutes skip Flash
         }
         throw new QuotaError(
           isBusy(e) ? 'Google Gemini is busy right now. Try again in a moment.' : 'The AI took too long to answer. Try again in a moment.',

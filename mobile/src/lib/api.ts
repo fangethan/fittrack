@@ -102,7 +102,7 @@ export const requestCoaching = (req: Omit<CoachRequest, 'tzOffset'>) =>
 /** Asks the server to drop its cached Garmin data, so the next loads fetch fresh numbers. */
 export const syncNow = () => call<{ garmin: boolean; cleared: boolean; syncedAt: number }>('/v1/sync', { method: 'POST' });
 
-/** Best runs, swims, rides and step days from Garmin, plus totals for badges. */
 /** Garmin activities and Hevy (Pro) workouts on one local day, YYYY-MM-DD. */
 export const fetchDay = (date: string) => call<DayResponse>(`/v1/day?date=${date}&tzOffset=${tzOffset()}`);
+/** Best runs, swims, rides and step days from Garmin, plus totals for badges. */
 export const fetchRecords = () => call<RecordsSummary>(`/v1/records?tzOffset=${tzOffset()}`);

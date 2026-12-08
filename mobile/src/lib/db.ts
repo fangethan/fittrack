@@ -3,6 +3,9 @@ import type { SQLiteDatabase } from 'expo-sqlite';
 import type { ImportedWorkout } from './hevyCsv';
 import type { Units } from './units';
 
+/** An empty item for typing in by hand. */
+export const blankItem = (): MealItem => ({ name: '', portion: '', grams: 100, calories: 0, protein_g: 0, carbs_g: 0, fat_g: 0, saved_food_id: null });
+
 export type MealItem = {
   name: string;
   portion: string;

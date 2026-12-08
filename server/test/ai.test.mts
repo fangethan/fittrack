@@ -63,7 +63,16 @@ assert(r.model === 'flash-lite' && r.fellBack && r.fallbackReason === 'slow', 'F
 assert(timeouts[0] === 15_000 && timeouts[1] > 54_000 && timeouts[1] <= 55_000, 'typed meal: Flash gets 15 s; Flash-Lite gets the rest of the 55 s budget (Flash failed instantly here)');
 fake({});
 r = await call('flash');
-assert(r.model === 'flash', 'slowness is per request: next request tries Flash again');
+assert(r.model === 'flash-lite' && r.fallbackReason === 'slow' && calls.join() === LITE, 'after Flash was slow: next request skips Flash and goes straight to Flash-Lite');
+{
+  const realNow = Date.now;
+  const later = realNow() + (await import('../src/ai.ts')).FLASH_BUSY_SKIP_MS + 1000;
+  Date.now = () => later;
+  calls = [];
+  r = await call('flash');
+  Date.now = realNow;
+  assert(r.model === 'flash' && calls.join() === FLASH, '15 minutes later: Flash is tried again');
+}
 fake({ [LITE]: 'slow' });
 err = null; try { await call('flash-lite'); } catch (e) { err = e; }
 assert(err instanceof QuotaError && /too long/.test((err as Error).message), 'Flash-Lite too slow: "took too long" error');

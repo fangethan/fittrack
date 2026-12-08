@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 import { structuredCall, type AiResult, type FallbackReason, type ModelPref, type Part } from './ai.js';
-import { searchLabels, type LabelProduct } from './foodDb.js';
+import { packGrams, searchLabels, type LabelProduct } from './foodDb.js';
 
 // What the app receives: totals per item (the phone rescales them when grams change).
 const MealItem = z.object({
@@ -47,6 +47,8 @@ const ModelItem = z.object({
   saved_food_id: z.string().nullable(),
   product_search: z.string().nullable(),
   label_code: z.string().nullable(),
+  packs: z.number().positive().nullable().default(null),
+  weight_stated: z.boolean().default(false),
 });
 const ModelAnalysis = z.object({ label: z.string(), items: z.array(ModelItem), notes: z.string() });
 type ModelItem = z.infer<typeof ModelItem>;
@@ -68,6 +70,8 @@ items), a short search query to look up the official label: brand, then product 
 "YoPRO mango" or "YoPRO Perform mango passionfruit" (no generic words like "pouch" or "pack").
 null for unbranded and home-made food, and for saved foods.
 "label_code": null unless the user message lists label data and one entry is clearly this exact product (see below).
+"packs": for packaged products, how many packs, pouches, bars, cans or bottles were eaten (1 if not said); null for other food.
+"weight_stated": true only if the user gave the weight or volume (e.g. "200 g", "330 ml") or a part of a pack ("half the bar").
 "label" is a short name for the whole meal (e.g. "Pork fried rice and watermelon").
 "portion" is a human description of the amount (e.g. "1 cup", "2 slices", "1 pouch").
 "saved_food_id" is null unless the item comes from the user's saved foods (see below).
@@ -85,7 +89,7 @@ and estimate instead. If the user didn't give an amount, use the pack size from 
 const itemSchema = {
   type: 'object',
   additionalProperties: false,
-  required: ['name', 'portion', 'grams', 'kcal_100g', 'protein_100g', 'carbs_100g', 'fat_100g', 'saved_food_id', 'product_search', 'label_code'],
+  required: ['name', 'portion', 'grams', 'kcal_100g', 'protein_100g', 'carbs_100g', 'fat_100g', 'saved_food_id', 'product_search', 'label_code', 'packs', 'weight_stated'],
   properties: {
     name: { type: 'string' },
     portion: { type: 'string' },
@@ -97,6 +101,8 @@ const itemSchema = {
     saved_food_id: { type: ['string', 'null'] },
     product_search: { type: ['string', 'null'] },
     label_code: { type: ['string', 'null'] },
+    packs: { type: ['number', 'null'] },
+    weight_stated: { type: 'boolean' },
   },
 };
 
@@ -149,11 +155,14 @@ export function finalize(raw: z.infer<typeof ModelAnalysis>, savedFoods: SavedFo
     } else {
       per100 = checkPer100({ kcal: it.kcal_100g, protein: it.protein_100g, carbs: it.carbs_100g, fat: it.fat_100g });
     }
-    const f = it.grams / 100;
+    // A matched label's pack size beats the model's guess at the weight, unless the user said how much.
+    const pack = label && !it.weight_stated ? packGrams(label.quantity) : null;
+    const grams = pack ? pack * (it.packs ?? 1) : it.grams;
+    const f = grams / 100;
     return {
       name: it.name,
-      portion: it.portion,
-      grams: Math.round(it.grams),
+      portion: pack ? `${it.packs && it.packs !== 1 ? `${it.packs} packs` : '1 pack'} (${pack} g each)` : it.portion,
+      grams: Math.round(grams),
       calories: Math.round(per100.kcal * f),
       protein_g: round1(per100.protein * f),
       carbs_g: round1(per100.carbs * f),
@@ -172,7 +181,7 @@ const labelBlock = (found: { query: string; products: LabelProduct[] }[]) =>
     .map(
       ({ query, products }) =>
         `Search "${query}":\n${products
-          .map((p) => `- code ${p.code}: ${p.brand} ${p.name}${p.quantity ? `, pack ${p.quantity}` : ''}: per 100 g ${p.kcal_100g} kcal, protein ${p.protein_100g} g, carbs ${p.carbs_100g} g, fat ${p.fat_100g} g`)
+          .map((p) => `- code ${p.code}: ${p.brand} ${p.name}${p.quantity ? `, pack ${p.quantity}` : ''}${p.countries.length ? `, sold in ${p.countries.slice(0, 4).map((c) => c.replace(/^\w+:/, '')).join(', ')}` : ''}: per 100 g ${p.kcal_100g} kcal, protein ${p.protein_100g} g, carbs ${p.carbs_100g} g, fat ${p.fat_100g} g`)
           .join('\n')}`,
     )
     .join('\n\n');
@@ -180,44 +189,36 @@ const labelBlock = (found: { query: string; products: LabelProduct[] }[]) =>
 /** Skip the label lookup (a second model call) when the first answer already took this long, to stay inside the phone's timeout. */
 const LOOKUP_CUTOFF_MS = 35_000;
 
-const aiInfo = (out: AiResult, prefer: ModelPref): AiInfo => ({
-  model: out.model,
-  fellBack: prefer === 'flash' && out.model !== 'flash',
-  fallbackReason: prefer === 'flash' && out.model !== 'flash' ? (out.fallbackReason ?? 'slow') : null,
-  flashBackAt: out.flashBackAt,
-});
+const aiInfo = ({ model, fellBack, fallbackReason, flashBackAt }: AiResult): AiInfo => ({ model, fellBack, fallbackReason, flashBackAt });
 
 /**
  * Estimate, then look up branded items in the label database and, if any were found, ask again with the label data
- * so the model can pick the exact product.
+ * so the model can pick the exact product. Any failure in the lookup keeps the first estimate.
  */
-async function estimate(system: string, input: Part[], userText: string, savedFoods: SavedFood[], effort: 'low' | 'medium', prefer: ModelPref): Promise<MealResult> {
+async function estimate(system: string, input: Part[], userText: string, savedFoods: SavedFood[], effort: 'low' | 'medium', prefer: ModelPref, country: string | null): Promise<MealResult> {
   const start = Date.now();
   const first = await structuredCall({ system, schema: analysisSchema, effort, prefer, input: [...input, { type: 'text', text: userText }] });
   const draft = ModelAnalysis.parse(first.data);
+  const ai = aiInfo(first);
+  const estimateOnly = (): MealResult => ({ ...finalize({ ...draft, items: draft.items.map((i) => ({ ...i, label_code: null })) }, savedFoods, []), ai });
 
-  const queries = [...new Set(draft.items.filter((i) => i.product_search && !i.saved_food_id).map((i) => i.product_search!.trim()))].slice(0, 3);
-  if (!queries.length || Date.now() - start > LOOKUP_CUTOFF_MS) {
-    return { ...finalize({ ...draft, items: draft.items.map((i) => ({ ...i, label_code: null })) }, savedFoods, []), ai: aiInfo(first, prefer) };
-  }
+  const queries = [...new Set(draft.items.flatMap((i) => (i.product_search?.trim() && !i.saved_food_id ? [i.product_search.trim()] : [])))].slice(0, 3);
+  if (!queries.length || Date.now() - start > LOOKUP_CUTOFF_MS) return estimateOnly();
 
-  const found = (await Promise.all(queries.map(async (query) => ({ query, products: await searchLabels(query) })))).filter((f) => f.products.length);
-  if (!found.length) {
-    return { ...finalize({ ...draft, items: draft.items.map((i) => ({ ...i, label_code: null })) }, savedFoods, []), ai: aiInfo(first, prefer) };
-  }
+  const found = (await Promise.all(queries.map(async (query) => ({ query, products: await searchLabels(query, { country }) })))).filter((f) => f.products.length);
+  if (!found.length) return estimateOnly();
 
   // Second pass with the label data, on whichever model answered the first (don't wait on a busy Flash twice).
   const second = await structuredCall({
-    system: `${system}\n\n${LABEL_RULES}`,
+    system: `${system}\n\n${LABEL_RULES}${country ? `\nThe user is in region ${country}: prefer products sold there.` : ''}`,
     schema: analysisSchema,
     effort: 'low',
     prefer: first.model,
     input: [...input, { type: 'text', text: `${userText}\n\nLabel data:\n${labelBlock(found)}` }],
   }).catch(() => null);
-  if (!second) {
-    return { ...finalize({ ...draft, items: draft.items.map((i) => ({ ...i, label_code: null })) }, savedFoods, []), ai: aiInfo(first, prefer) };
-  }
-  return { ...finalize(ModelAnalysis.parse(second.data), savedFoods, found.flatMap((f) => f.products)), ai: aiInfo(first, prefer) };
+  const labelled = second ? ModelAnalysis.safeParse(second.data) : null;
+  if (!labelled?.success) return estimateOnly();
+  return { ...finalize(labelled.data, savedFoods, found.flatMap((f) => f.products)), ai };
 }
 
 export async function analyzeMealPhoto(
@@ -226,6 +227,7 @@ export async function analyzeMealPhoto(
   hint: string | undefined,
   savedFoods: SavedFood[],
   prefer: ModelPref = 'flash',
+  country: string | null = null,
 ): Promise<MealResult> {
   const system = `You estimate the nutrition of meals from photos for a calorie-tracking app.
 
@@ -237,10 +239,10 @@ ${RULES}
 
 ${SAVED_FOODS_RULES}`;
   const userText = (hint ? `Details from the user: ${hint}` : 'Estimate this meal.') + savedFoodsBlock(savedFoods);
-  return estimate(system, [{ type: 'image', data: imageBase64, mime_type: mediaType }], userText, savedFoods, 'medium', prefer);
+  return estimate(system, [{ type: 'image', data: imageBase64, mime_type: mediaType }], userText, savedFoods, 'medium', prefer, country);
 }
 
-export async function estimateMealText(text: string, savedFoods: SavedFood[], prefer: ModelPref = 'flash'): Promise<MealResult> {
+export async function estimateMealText(text: string, savedFoods: SavedFood[], prefer: ModelPref = 'flash', country: string | null = null): Promise<MealResult> {
   const system = `You estimate the nutrition of meals that users describe in words, for a calorie-tracking app.
 
 If the user gives an amount (grams, cups, pieces, "large"), use it. Otherwise assume a typical single serving.
@@ -249,5 +251,5 @@ For brand names, fill "product_search" so the official label can be looked up; d
 ${RULES}
 
 ${SAVED_FOODS_RULES}`;
-  return estimate(system, [], `What I ate: ${text}${savedFoodsBlock(savedFoods)}`, savedFoods, 'low', prefer);
+  return estimate(system, [], `What I ate: ${text}${savedFoodsBlock(savedFoods)}`, savedFoods, 'low', prefer, country);
 }

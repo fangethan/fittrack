@@ -12,7 +12,7 @@ Which numbers actually tell you whether you're progressing, and which ones FitTr
 | **Protein per day** | The macro that most affects keeping or building muscle. | 1.6–2.2 g/kg; 2.0–2.4 g/kg in a deficit | ✅ Today → protein bar vs target |
 | **Logging consistency** | Advice is only as good as the log. | Most days logged | ✅ shown as "based on N logged days" |
 | **Time to target weight** | Shows whether the goal date is realistic. | — | ✅ Today → Body weight |
-| Waist measurement / progress photos | Body recomposition can change shape with little change in weight. | — | ➕ |
+| Waist and body measurements | Body recomposition can change shape with little change in weight. | — | ✅ Today → Body (waist, chest, hips, arm, thigh, neck, body fat); progress photos ➕ |
 | Fiber, hydration | Fullness and digestion during a diet. | ~25–35 g fiber | ➕ |
 
 ## Recovery (anyone training)
@@ -33,7 +33,7 @@ Which numbers actually tell you whether you're progressing, and which ones FitTr
 | **Weekly volume** (weight × reps) | Overall training load trend. | Gradual increase; deload weeks are normal | ✅ |
 | **Sessions per week** vs plan | Consistency beats everything. | Matches your goal | ✅ (coach compares with your goal) |
 | Effort (RPE / reps in reserve) | Sets far from failure don't count much. | Most working sets 0–3 reps from failure | ➕ (Hevy records RPE; not shown yet) |
-| Personal records | Motivation. | — | ➕ |
+| Personal records | Motivation. | — | ✅ Trophies (gym records from Hevy, cardio and step records from Garmin) |
 
 ## Running
 
@@ -45,8 +45,8 @@ Which numbers actually tell you whether you're progressing, and which ones FitTr
 | **Aerobic efficiency** (speed ÷ heart rate) | Same pace at lower HR is the clearest sign of aerobic gains. | Should creep up | ✅ |
 | **Long run** | Key session for 10K and longer. | ≤ ~⅓ of weekly volume | ✅ longest run in 4 weeks |
 | Cadence | Very low cadence often means overstriding. | Often 160–180 spm, varies by height and pace | ✅ |
-| **Easy vs hard split** (80/20) | Too much medium-hard running stalls progress. | ~80% easy (conversational), ~20% hard | ➕ needs heart-rate-zone data per run |
-| Race predictor / threshold pace | Training paces. | — | ➕ |
+| **Easy vs hard split** (80/20) | Too much medium-hard running stalls progress. | ~80% easy (conversational), ~20% hard | ✅ Training → Cardio: run types from heart-rate zones, with "grey zone" runs flagged |
+| Training paces (easy, marathon, threshold, interval) | Running each session at the right effort. | From your best recent effort (Daniels VDOT) | ✅ Training → Cardio |
 
 ## Swimming
 
