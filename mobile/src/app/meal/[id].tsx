@@ -7,7 +7,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Button } from '@/components/Button';
 import { MealEditor } from '@/components/MealEditor';
 import { deleteMeal, getMeal, updateMeal, type Meal } from '@/lib/db';
-import { useTheme } from '@/lib/ui';
+import { BackButton, ScreenHeader, useTheme } from '@/lib/ui';
 
 /** Correct a meal that's already logged. */
 export default function EditMeal() {
@@ -32,7 +32,8 @@ export default function EditMeal() {
     <SafeAreaView style={{ flex: 1, backgroundColor: t.bg }} edges={['top']}>
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
-          <Text style={[styles.h1, { color: t.text }]}>Edit meal</Text>
+          <BackButton />
+          <ScreenHeader title="Edit meal" />
           {meal === null ? <Text style={{ color: t.muted }}>This meal no longer exists.</Text> : null}
           {meal ? (
             <>
@@ -62,5 +63,4 @@ export default function EditMeal() {
 
 const styles = StyleSheet.create({
   container: { padding: 16, paddingBottom: 40 },
-  h1: { fontSize: 32, fontWeight: '800', marginBottom: 4 },
 });

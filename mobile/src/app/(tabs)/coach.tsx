@@ -10,7 +10,7 @@ import { gymWorkoutsForCoach } from '@/lib/hevyImport';
 import type { CoachArea, CoachFocus, CoachReport, CoachStatus } from '@/lib/coach-types';
 import { loadEnergyData } from '@/lib/data';
 import { getCoachReport, saveCoachReport } from '@/lib/db';
-import { Card, useTheme } from '@/lib/ui';
+import { Card, ICONS, ScreenHeader, useTheme } from '@/lib/ui';
 
 const STATUS_LABEL: Record<CoachStatus, string> = {
   on_track: 'On track',
@@ -68,7 +68,7 @@ export default function Coach() {
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: t.bg }} edges={['top']}>
       <ScrollView contentContainerStyle={styles.container}>
-        <Text style={[styles.h1, { color: t.text }]}>Coach</Text>
+        <ScreenHeader title="Coach" />
         <Text style={{ color: t.muted, marginBottom: 12, lineHeight: 20 }}>
           Reviews your food log, weight, Hevy workouts and Garmin runs, swims and recovery against your goals.
         </Text>
@@ -114,7 +114,7 @@ export default function Coach() {
             </Card>
 
             {rep.goal_progress.length ? (
-              <Card title="Your goals">
+              <Card title="Your goals" icon={ICONS.target} tint={t.accent}>
                 {rep.goal_progress.map((g, i) => (
                   <View key={i} style={[styles.item, i > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderColor: t.border }]}>
                     <View style={styles.between}>
@@ -128,7 +128,7 @@ export default function Coach() {
             ) : null}
 
             {rep.actions.length ? (
-              <Card title="This week">
+              <Card title="This week" icon={ICONS.calendar} tint={t.accent}>
                 {rep.actions.map((a, i) => (
                   <View key={i} style={styles.item}>
                     <Text style={{ color: t.text, fontWeight: '600', lineHeight: 20 }}>
@@ -162,7 +162,7 @@ export default function Coach() {
             ))}
 
             {rep.plan_adjustments.length ? (
-              <Card title="Suggested plan changes">
+              <Card title="Suggested plan changes" icon={ICONS.sparkles} tint={t.accent}>
                 {rep.plan_adjustments.map((p, i) => (
                   <View key={i} style={[styles.item, i > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderColor: t.border }]}>
                     <Text style={{ color: t.muted, fontSize: 12 }}>{AREA_LABEL[p.area]}</Text>
@@ -205,7 +205,6 @@ export default function Coach() {
 
 const styles = StyleSheet.create({
   container: { padding: 16, paddingBottom: 40 },
-  h1: { fontSize: 32, fontWeight: '800', marginBottom: 6 },
   row: { flexDirection: 'row', marginBottom: 12 },
   headline: { fontSize: 18, fontWeight: '700', lineHeight: 24 },
   item: { paddingVertical: 8 },

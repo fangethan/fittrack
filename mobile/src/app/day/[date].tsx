@@ -9,7 +9,7 @@ import { DayWorkouts } from '@/components/DayWorkouts';
 import { loadDayTraining, type DayTraining } from '@/lib/data';
 import { getSettings, mealsBetween, totals, type Meal } from '@/lib/db';
 import { addDays, dayKey } from '@/lib/energy';
-import { Card, Stat, useTheme } from '@/lib/ui';
+import { BackButton, Card, Stat, useTheme } from '@/lib/ui';
 import type { Units } from '@/lib/units';
 
 const r = (n: number) => Math.round(n).toLocaleString();
@@ -51,9 +51,7 @@ export default function DayScreen() {
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: t.bg }} edges={['top']}>
       <ScrollView contentContainerStyle={styles.container}>
-        <Pressable onPress={() => (router.canGoBack() ? router.back() : router.navigate('/history'))} hitSlop={10}>
-          <Text style={{ color: t.accent, fontSize: 16, marginBottom: 8 }}>‹ Back</Text>
-        </Pressable>
+        <BackButton fallback="/history" />
         <View style={styles.titleRow}>
           <Pressable onPress={() => go(-1)} hitSlop={12} disabled={!valid}>
             <Text style={[styles.arrow, { color: t.accent }]}>‹</Text>

@@ -44,7 +44,7 @@ export function NumField({
             if (n === null || Number.isFinite(n)) onChange(n);
           }}
           keyboardType="decimal-pad"
-          style={[styles.input, { width, color: t.text, borderColor: t.border }]}
+          style={[styles.input, { width, color: t.text, backgroundColor: t.cardAlt }]}
         />
         {suffix ? <Text style={{ color: t.muted, marginLeft: 4 }}>{suffix}</Text> : null}
       </View>
@@ -56,5 +56,5 @@ const styles = StyleSheet.create({
   wrap: { marginRight: 10, marginBottom: 8 },
   label: { fontSize: 11, marginBottom: 3 },
   row: { flexDirection: 'row', alignItems: 'center' },
-  input: { borderWidth: StyleSheet.hairlineWidth, borderRadius: 8, paddingHorizontal: 8, paddingVertical: 6, textAlign: 'right', fontVariant: ['tabular-nums'] },
+  input: { borderRadius: 10, paddingHorizontal: 8, paddingVertical: 6, textAlign: 'right', fontVariant: ['tabular-nums'] },
 });

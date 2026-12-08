@@ -2,7 +2,7 @@ import { StyleSheet, Text, View } from 'react-native';
 
 import type { Wellness } from '@/lib/coach-types';
 import { dayKey } from '@/lib/energy';
-import { Card, Stat, useTheme } from '@/lib/ui';
+import { Card, ICONS, Stat, useTheme } from '@/lib/ui';
 
 const r = (n: number) => Math.round(n).toLocaleString();
 
@@ -21,7 +21,7 @@ export function StepsCard({ days }: { days: Wellness['days'] }) {
   const done = goal ? steps >= goal : false;
 
   return (
-    <Card title="Steps">
+    <Card title="Steps" icon={ICONS.steps} tint={t.training}>
       <View style={styles.between}>
         <Text style={[styles.big, { color: t.text }]}>{r(steps)}</Text>
         {goal ? <Text style={{ color: done ? t.good : t.muted, fontWeight: '600' }}>{done ? 'Goal hit 🎉' : `${r(goal - steps)} to go`}</Text> : null}

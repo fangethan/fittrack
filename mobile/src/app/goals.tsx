@@ -8,7 +8,7 @@ import { Button, Segmented } from '@/components/Button';
 import { NumField } from '@/components/NumField';
 import { getSettings, saveSettings, type Goals, type Settings } from '@/lib/db';
 import { activeFocus, FOCUS, FOCUS_IDS, MAX_FOCUS, type FocusId } from '@/lib/focus';
-import { Card, useTheme } from '@/lib/ui';
+import { BackButton, Card, ScreenHeader, useTheme } from '@/lib/ui';
 import { fromDisplay, toDisplay } from '@/lib/units';
 
 export default function GoalsScreen() {
@@ -28,7 +28,7 @@ export default function GoalsScreen() {
   const setGoals = (patch: (g: Goals) => Goals) => setS({ ...s, goals: patch(s.goals) });
   const w = (kg: number | null) => (kg === null ? null : toDisplay(kg, u));
   const kg = (v: number | null) => (v === null ? null : fromDisplay(v, u));
-  const input = [styles.input, { color: t.text, borderColor: t.border }];
+  const input = [styles.input, { color: t.text, backgroundColor: t.cardAlt }];
   const muted = { color: t.muted, fontSize: 12, lineHeight: 17, marginTop: 4 };
 
   const picked = g.training;
@@ -49,7 +49,8 @@ export default function GoalsScreen() {
     <SafeAreaView style={{ flex: 1, backgroundColor: t.bg }} edges={['top']}>
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
-          <Text style={[styles.h1, { color: t.text }]}>Your goals</Text>
+          <BackButton fallback="/settings" />
+          <ScreenHeader title="Your goals" />
           <Text style={{ color: t.muted, marginBottom: 14, lineHeight: 20 }}>
             The coach compares your data against these. Fill in what matters to you and leave the rest blank.
           </Text>
@@ -68,7 +69,7 @@ export default function GoalsScreen() {
                     key={id}
                     onPress={() => toggleFocus(id)}
                     disabled={full}
-                    style={[styles.chip, { borderColor: on ? t.accent : t.border, backgroundColor: on ? t.accent : 'transparent', opacity: full ? 0.4 : 1 }]}
+                    style={[styles.chip, { backgroundColor: on ? t.accent : t.cardAlt, opacity: full ? 0.4 : 1 }]}
                   >
                     <Text style={{ color: on ? '#fff' : t.text, fontWeight: '700' }}>
                       {on ? `${n + 1}. ` : ''}
@@ -279,10 +280,9 @@ export default function GoalsScreen() {
 
 const styles = StyleSheet.create({
   container: { padding: 16, paddingBottom: 40 },
-  h1: { fontSize: 32, fontWeight: '800', marginBottom: 6 },
-  input: { borderWidth: StyleSheet.hairlineWidth, borderRadius: 10, padding: 10, fontSize: 15, marginBottom: 10 },
+  input: { borderRadius: 12, padding: 10, fontSize: 15, marginBottom: 10 },
   fields: { flexDirection: 'row', flexWrap: 'wrap' },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  chip: { borderWidth: 1.5, borderRadius: 12, paddingVertical: 8, paddingHorizontal: 10, width: '48%' },
+  chip: { borderRadius: 14, paddingVertical: 10, paddingHorizontal: 12, width: '48%' },
   liftRow: { flexDirection: 'row', alignItems: 'center', marginBottom: 6 },
 });

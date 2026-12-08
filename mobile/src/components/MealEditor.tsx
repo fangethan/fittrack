@@ -86,7 +86,7 @@ export function MealEditor({
           onChangeText={setLabel}
           placeholder="Meal name (optional)"
           placeholderTextColor={t.muted}
-          style={[styles.input, { color: t.text, borderColor: t.border, fontWeight: '600' }]}
+          style={[styles.input, { color: t.text, backgroundColor: t.cardAlt, fontWeight: '600' }]}
         />
         {rows.map((r) => (
           <View key={r.key} style={[styles.item, { borderColor: t.border }]}>
@@ -115,14 +115,14 @@ export function MealEditor({
                   onChangeText={(v) => setText(r.key, 'name', v)}
                   placeholder="Food name"
                   placeholderTextColor={t.muted}
-                  style={[styles.input, { color: t.text, borderColor: t.border }]}
+                  style={[styles.input, { color: t.text, backgroundColor: t.cardAlt }]}
                 />
                 <TextInput
                   value={r.item.portion}
                   onChangeText={(v) => setText(r.key, 'portion', v)}
                   placeholder="Portion, e.g. 1 cup"
                   placeholderTextColor={t.muted}
-                  style={[styles.input, { color: t.text, borderColor: t.border }]}
+                  style={[styles.input, { color: t.text, backgroundColor: t.cardAlt }]}
                 />
                 <View style={styles.fields}>
                   <NumField label="kcal" value={r.item.calories} onChange={(v) => setField(r.key, 'calories', v)} width={64} />
@@ -166,7 +166,7 @@ export function MealEditor({
 }
 
 const styles = StyleSheet.create({
-  input: { borderWidth: StyleSheet.hairlineWidth, borderRadius: 10, padding: 10, fontSize: 15, marginBottom: 10 },
+  input: { borderRadius: 12, padding: 10, fontSize: 15, marginBottom: 10 },
   item: { paddingVertical: 10, borderTopWidth: StyleSheet.hairlineWidth },
   itemRow: { flexDirection: 'row', alignItems: 'center' },
   icon: { marginLeft: 6, padding: 2 },

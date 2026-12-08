@@ -11,7 +11,7 @@ export function RunTag({ run, units, detail = false }: { run: RunInfo | null | u
   if (!run) return null;
   const meta = RUN_TYPE[run.type];
   const pill = (text: string, color: string) => (
-    <View key={text} style={[styles.pill, { borderColor: color }]}>
+    <View key={text} style={[styles.pill, { backgroundColor: `${color}22` }]}>
       <Text style={[styles.pillText, { color }]}>{text}</Text>
     </View>
   );
@@ -35,7 +35,7 @@ export function RunTag({ run, units, detail = false }: { run: RunInfo | null | u
 
 const styles = StyleSheet.create({
   row: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 6 },
-  pill: { borderWidth: 1, borderRadius: 10, paddingHorizontal: 8, paddingVertical: 2 },
+  pill: { borderRadius: 999, paddingHorizontal: 9, paddingVertical: 3 },
   pillText: { fontSize: 11, fontWeight: '700' },
   warn: { fontSize: 12, lineHeight: 17, marginTop: 6 },
 });

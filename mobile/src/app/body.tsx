@@ -1,4 +1,4 @@
-import { router, useFocusEffect } from 'expo-router';
+import { useFocusEffect } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
 import { useCallback, useState } from 'react';
 import { Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
@@ -9,7 +9,7 @@ import { NumField } from '@/components/NumField';
 import { cmToDisplay, displayToCm, lenUnit, MEASURE_LABEL } from '@/lib/body';
 import { deleteMeasurement, getSettings, listMeasurements, MEASURE_FIELDS, saveMeasurement, type Measurement } from '@/lib/db';
 import { dayKey } from '@/lib/energy';
-import { Card, useTheme } from '@/lib/ui';
+import { BackButton, Card, ICONS, ScreenHeader, useTheme } from '@/lib/ui';
 import type { Units } from '@/lib/units';
 
 const blank = (date: string): Measurement => ({ date, body_fat: null, waist_cm: null, chest_cm: null, hips_cm: null, arm_cm: null, thigh_cm: null, neck_cm: null });
@@ -66,10 +66,8 @@ export default function BodyScreen() {
     <SafeAreaView style={{ flex: 1, backgroundColor: t.bg }} edges={['top']}>
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
-          <Pressable onPress={() => router.back()} hitSlop={10}>
-            <Text style={{ color: t.accent, fontSize: 16, marginBottom: 8 }}>‹ Back</Text>
-          </Pressable>
-          <Text style={[styles.h1, { color: t.text }]}>Body</Text>
+          <BackButton />
+          <ScreenHeader title="Body" />
 
           <Card title={`Today · ${fmtDate(today)}`}>
             <View style={styles.grid}>
@@ -93,7 +91,7 @@ export default function BodyScreen() {
             </View>
           </Card>
 
-          <Card title="History">
+          <Card title="History" icon={ICONS.trend} tint={t.body}>
             {history.length === 0 ? (
               <Text style={{ color: t.muted }}>Nothing logged yet.</Text>
             ) : (
@@ -126,7 +124,6 @@ export default function BodyScreen() {
 
 const styles = StyleSheet.create({
   container: { padding: 16, paddingBottom: 40 },
-  h1: { fontSize: 32, fontWeight: '800', marginBottom: 12 },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
   note: { fontSize: 12, marginTop: 10, lineHeight: 17 },
   entry: { paddingVertical: 10, borderTopWidth: StyleSheet.hairlineWidth },

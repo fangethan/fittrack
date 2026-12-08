@@ -3,7 +3,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { CATEGORY_EMOJI, fmtAchievement } from '@/lib/achievements';
 import type { StoredAchievement } from '@/lib/db';
-import { Card, useTheme } from '@/lib/ui';
+import { Card, ICONS, useTheme } from '@/lib/ui';
 import type { Units } from '@/lib/units';
 
 const fmtDate = (d: string) => new Date(d + 'T12:00:00').toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
@@ -14,7 +14,7 @@ export function TrophiesCard({ items, units }: { items: StoredAchievement[]; uni
   const records = items.filter((a) => a.category !== 'badge');
   const badgeCount = items.length - records.length;
   return (
-    <Card title="Trophies">
+    <Card title="Trophies" icon={ICONS.trophy} tint={t.warn}>
       <Pressable onPress={() => router.push('/trophies')}>
         {records.length === 0 ? (
           <Text style={{ color: t.muted, lineHeight: 20 }}>

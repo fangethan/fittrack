@@ -1,7 +1,7 @@
 import { useFocusEffect } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
 import { useCallback, useState } from 'react';
-import { RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { RefreshControl, ScrollView, StyleSheet, Text } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { SyncButton } from '@/components/SyncButton';
@@ -16,7 +16,7 @@ import { getSettings, gymImportInfo, type GymImportInfo } from '@/lib/db';
 import { activeFocus, preferredTraining } from '@/lib/focus';
 import { loadGymSummary, type GymSource } from '@/lib/hevyImport';
 import type { TrainingSummary } from '@/lib/training';
-import { Card, useTheme } from '@/lib/ui';
+import { Card, ScreenHeader, useTheme } from '@/lib/ui';
 import type { Units } from '@/lib/units';
 
 type Tab = 'gym' | 'cardio';
@@ -68,10 +68,7 @@ export default function Training() {
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: t.bg }} edges={['top']}>
       <ScrollView contentContainerStyle={styles.container} refreshControl={<RefreshControl refreshing={loading} onRefresh={load} />}>
-        <View style={styles.titleRow}>
-          <Text style={[styles.h1, { color: t.text, marginBottom: 0 }]}>Training</Text>
-          <SyncButton onSynced={load} />
-        </View>
+        <ScreenHeader title="Training" right={<SyncButton onSynced={load} />} />
         <Segmented
           value={tab ?? 'gym'}
           onChange={setTab}
@@ -95,6 +92,4 @@ export default function Training() {
 
 const styles = StyleSheet.create({
   container: { padding: 16, paddingBottom: 40 },
-  titleRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 },
-  h1: { fontSize: 32, fontWeight: '800', marginBottom: 12 },
 });

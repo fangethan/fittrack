@@ -5,7 +5,7 @@ import { Button } from '@/components/Button';
 import { cmToDisplay, fmtLen, latestBodyFat, trend } from '@/lib/body';
 import type { Measurement } from '@/lib/db';
 import type { WeightPoint } from '@/lib/energy';
-import { Card, Stat, useTheme } from '@/lib/ui';
+import { Card, ICONS, Stat, useTheme } from '@/lib/ui';
 import type { Units } from '@/lib/units';
 
 const signed = (n: number, digits = 1) => `${n > 0 ? '+' : ''}${n.toFixed(digits)}`;
@@ -18,7 +18,7 @@ export function BodyCard({ rows, weights, units: u }: { rows: Measurement[]; wei
   const waist = trend(rows, 'waist_cm');
 
   return (
-    <Card title="Body measurements">
+    <Card title="Body measurements" icon={ICONS.body} tint={t.body}>
       {fat || waist ? (
         <>
           <View style={styles.row}>

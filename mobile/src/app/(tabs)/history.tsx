@@ -11,7 +11,7 @@ import { CalorieChart, WeightChart } from '@/components/HistoryCharts';
 import { loadHistoryData } from '@/lib/data';
 import { startOfDay } from '@/lib/energy';
 import { buildHistory, RANGE_DAYS, type HistoryRange } from '@/lib/history';
-import { Card, Stat, useTheme } from '@/lib/ui';
+import { Card, ICONS, ScreenHeader, Stat, useTheme } from '@/lib/ui';
 import { fmtWeight, toDisplay } from '@/lib/units';
 
 const r = (n: number) => Math.round(n).toLocaleString();
@@ -63,10 +63,7 @@ export default function History() {
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: t.bg }} edges={['top']}>
       <ScrollView contentContainerStyle={styles.container} refreshControl={<RefreshControl refreshing={loading} onRefresh={load} />}>
-        <View style={styles.titleRow}>
-          <Text style={[styles.h1, { color: t.text, marginBottom: 0 }]}>History</Text>
-          <SyncButton onSynced={load} />
-        </View>
+        <ScreenHeader title="History" right={<SyncButton onSynced={load} />} />
         <Segmented
           value={range}
           onChange={(v) => {
@@ -112,7 +109,7 @@ export default function History() {
               )}
             </Card>
 
-            <Card title={range === '6m' ? 'Weekly averages' : range === 'year' ? 'Monthly averages' : 'Daily calories'}>
+            <Card title={range === '6m' ? 'Weekly averages' : range === 'year' ? 'Monthly averages' : 'Daily calories'} icon={ICONS.energy} tint={t.energy}>
               <CalorieChart buckets={view.buckets} selected={selected} onSelect={setSelected} labelEvery={labelEvery} />
               <View style={[styles.detail, { borderColor: t.border }]}>
                 {sel ? (
@@ -140,7 +137,7 @@ export default function History() {
             </Card>
 
             {view.buckets.filter((b) => b.avgWeightKg !== null).length >= 2 ? (
-              <Card title={`Weight (${u})`}>
+              <Card title={`Weight (${u})`} icon={ICONS.weight} tint={t.body}>
                 <WeightChart buckets={view.buckets} units={u} />
                 {s.weightStartKg !== null && s.weightEndKg !== null ? (
                   <Text style={[styles.note, { color: t.muted }]}>
@@ -201,8 +198,6 @@ export default function History() {
 
 const styles = StyleSheet.create({
   container: { padding: 16, paddingBottom: 40 },
-  titleRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 },
-  h1: { fontSize: 32, fontWeight: '800', marginBottom: 12 },
   row: { flexDirection: 'row' },
   status: { fontSize: 20, fontWeight: '700' },
   note: { fontSize: 12, marginTop: 10, lineHeight: 17 },

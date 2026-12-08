@@ -3,7 +3,7 @@ import { useEffect, useEffectEvent, useState } from 'react';
 import { Alert, AppState, Animated, Easing, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { fetchStatus, syncNow } from '@/lib/api';
-import { useTheme } from '@/lib/ui';
+import { Icon, ICONS, useTheme } from '@/lib/ui';
 
 // Shared by every screen's button, so switching tabs keeps "Synced N min ago".
 let lastSyncedAt: number | null = null;
@@ -109,9 +109,11 @@ export function SyncButton({ onSynced }: { onSynced: () => Promise<unknown> | vo
         hitSlop={10}
         accessibilityRole="button"
         accessibilityLabel="Sync with Garmin"
-        style={({ pressed }) => [styles.btn, { backgroundColor: t.card, borderColor: t.border, opacity: pressed ? 0.6 : 1 }]}
+        style={({ pressed }) => [styles.btn, { backgroundColor: t.card, opacity: pressed ? 0.6 : 1 }]}
       >
-        <Animated.Text style={[styles.icon, { color: t.accent, transform: [{ rotate }] }]}>↻</Animated.Text>
+        <Animated.View style={{ transform: [{ rotate }] }}>
+          <Icon name={ICONS.sync} size={17} color={t.accent} />
+        </Animated.View>
       </Pressable>
     </View>
   );
@@ -120,6 +122,5 @@ export function SyncButton({ onSynced }: { onSynced: () => Promise<unknown> | vo
 const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   note: { fontSize: 12 },
-  btn: { width: 38, height: 38, borderRadius: 19, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
-  icon: { fontSize: 22, fontWeight: '700', lineHeight: 26 },
+  btn: { width: 38, height: 38, borderRadius: 19, alignItems: 'center', justifyContent: 'center' },
 });

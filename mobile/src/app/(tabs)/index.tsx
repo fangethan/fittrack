@@ -5,6 +5,7 @@ import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'r
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { BodyCard } from '@/components/BodyCard';
+import { Button } from '@/components/Button';
 import { Celebration } from '@/components/Celebration';
 import { DayWorkouts } from '@/components/DayWorkouts';
 import { FocusCard } from '@/components/FocusCard';
@@ -22,7 +23,7 @@ import { loadDayTraining, loadEnergyData, type DayTraining, type EnergyData } fr
 import { listAchievements, listMeasurements, markCelebrated, type Measurement, type StoredAchievement } from '@/lib/db';
 import { classify, onTrack } from '@/lib/energy';
 import { health } from '@/lib/health';
-import { Card, Stat, useTheme } from '@/lib/ui';
+import { Banner, Card, Icon, IconButton, ICONS, layout, Note, ProgressBar, ProgressRing, ScreenHeader, Stat, useTheme } from '@/lib/ui';
 import { fmtWeight, toDisplay } from '@/lib/units';
 
 const r = (n: number) => Math.round(n).toLocaleString();
@@ -80,15 +81,25 @@ export default function Dashboard() {
     }, [load]),
   );
 
+  const header = (
+    <ScreenHeader
+      eyebrow={new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })}
+      title="Today"
+      right={
+        <>
+          <SyncButton onSynced={load} />
+          <IconButton icon={ICONS.settings} label="Settings" onPress={() => router.push('/settings')} />
+        </>
+      }
+    />
+  );
+
   if (!data) {
     return (
       <SafeAreaView style={{ flex: 1, backgroundColor: t.bg }} edges={['top']}>
-        <ScrollView contentContainerStyle={styles.container} refreshControl={<RefreshControl refreshing={loading} onRefresh={load} />}>
-          <View style={styles.titleRow}>
-          <Text style={[styles.h1, { color: t.text, marginBottom: 0 }]}>Today</Text>
-          <SyncButton onSynced={load} />
-        </View>
-          {error ? <Text style={{ color: t.bad }}>{error}</Text> : null}
+        <ScrollView contentContainerStyle={layout.screen} refreshControl={<RefreshControl refreshing={loading} onRefresh={load} />}>
+          {header}
+          {error ? <Banner kind="error">{error}</Banner> : null}
         </ScrollView>
       </SafeAreaView>
     );
@@ -150,57 +161,105 @@ export default function Dashboard() {
   };
   const focusSections = focus.ids.map((id) => ({ id, metrics: focusMetrics(id, focusInput) }));
 
+  // ---- today's calorie target: maintenance adjusted by the goal's daily deficit or surplus ----
+  const goalDelta = goal.goal === 'lose' ? -goal.targetDelta : goal.goal === 'gain' ? goal.targetDelta : 0;
+  const target = maintenance !== null ? Math.max(1200, maintenance + goalDelta) : null;
+  const remaining = target !== null ? target - today.intake : null;
+  const over = remaining !== null && remaining < -target! * 0.05;
+  const carbs = today.meals.reduce((a, m) => a + m.carbs_g, 0);
+  const fat = today.meals.reduce((a, m) => a + m.fat_g, 0);
+
+  const sideStat = (label: string, value: string, color: string) => (
+    <View style={styles.side}>
+      <Text style={[styles.sideLabel, { color: t.muted }]}>{label}</Text>
+      <Text style={[styles.sideValue, { color }]} numberOfLines={1} adjustsFontSizeToFit>
+        {value}
+      </Text>
+    </View>
+  );
+
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: t.bg }} edges={['top']}>
-      <ScrollView contentContainerStyle={styles.container} refreshControl={<RefreshControl refreshing={loading} onRefresh={load} />}>
-        <View style={styles.titleRow}>
-          <Text style={[styles.h1, { color: t.text, marginBottom: 0 }]}>Today</Text>
-          <SyncButton onSynced={load} />
-        </View>
-        {error ? <Text style={{ color: t.bad, marginBottom: 12 }}>{error}</Text> : null}
-        {data.offline ? <Text style={{ color: t.warn, marginBottom: 12 }}>{`${OFFLINE_MESSAGE} Showing what's saved on this phone.`}</Text> : null}
+      <ScrollView contentContainerStyle={layout.screen} refreshControl={<RefreshControl refreshing={loading} onRefresh={load} />}>
+        {header}
+        {error ? <Banner kind="error">{error}</Banner> : null}
+        {data.offline ? <Banner kind="warn">{`${OFFLINE_MESSAGE} Showing what's saved on this phone.`}</Banner> : null}
         {!data.burnSource ? (
-          <Card>
-            <Text style={{ color: t.text }}>
-              {health.enabled
-                ? `No calories-burned data yet. Connect Garmin on the server or ${health.name} in Settings.`
-                : 'No calories-burned data yet. Add your Garmin key to the server (see Settings → Connections).'}
-            </Text>
-          </Card>
+          <Banner kind="info">
+            {health.enabled
+              ? `No calories-burned data yet. Connect Garmin on the server or ${health.name} in Settings.`
+              : 'No calories-burned data yet. Add your Garmin key to the server (see Settings → Connections).'}
+          </Banner>
         ) : null}
 
-        <Card title="So far today">
-          <View style={styles.row}>
-            <Stat label="eaten" value={r(today.intake)} />
-            <Stat label="burned" value={today.burned !== null ? r(today.burned) : '—'} />
-            <Stat label="balance" value={today.burned !== null ? r(today.intake - today.burned) : '—'} />
-          </View>
-          {proteinTarget ? (
-            <View style={{ marginTop: 14 }}>
-              <View style={styles.between}>
-                <Text style={{ color: t.text, fontWeight: '600' }}>Protein</Text>
-                <Text style={{ color: t.text, fontVariant: ['tabular-nums'] }}>
-                  {r(today.protein_g)} / {r(proteinTarget)} g
-                </Text>
-              </View>
-              <View style={[styles.track, { backgroundColor: t.border }]}>
-                <View
-                  style={{
-                    width: `${Math.min(100, (today.protein_g / proteinTarget) * 100)}%`,
-                    height: 8,
-                    borderRadius: 4,
-                    backgroundColor: today.protein_g >= proteinTarget * 0.9 ? t.good : t.accent,
-                  }}
-                />
-              </View>
+        <Card title="Energy" icon={ICONS.energy} tint={t.energy}>
+          <View style={styles.hero}>
+            <ProgressRing progress={target ? today.intake / target : 0} size={150} stroke={15} color={over ? t.warn : t.energy}>
+              <Text style={[styles.ringValue, { color: t.text }]}>{r(today.intake)}</Text>
+              <Text style={[styles.ringLabel, { color: t.muted }]}>{target ? `of ${r(target)} kcal` : 'kcal eaten'}</Text>
+            </ProgressRing>
+            <View style={{ flex: 1, gap: 12 }}>
+              {sideStat(
+                remaining === null ? 'Target' : remaining >= 0 ? 'Left to eat' : 'Over target',
+                remaining === null ? '—' : r(Math.abs(remaining)),
+                remaining !== null && remaining < 0 ? t.warn : t.text,
+              )}
+              {sideStat('Burned so far', today.burned !== null ? r(today.burned) : '—', t.text)}
+              {sideStat(
+                'Balance',
+                today.burned !== null ? `${today.intake - today.burned > 0 ? '+' : ''}${r(today.intake - today.burned)}` : '—',
+                t.text,
+              )}
             </View>
-          ) : null}
-          <Text style={[styles.note, { color: t.muted }]}>
-            {`Burned keeps going up all day, so today's balance only means something at the end of the day.${data.burnSource ? ` Burned is from ${data.burnSource}.` : ''}`}
-          </Text>
+          </View>
+          <View style={styles.macros}>
+            <ProgressBar label="Protein" value={today.protein_g} target={proteinTarget} unit="g" color={t.protein} />
+            <View style={layout.row}>
+              <View style={{ flex: 1, marginRight: 12 }}>
+                <ProgressBar label="Carbs" value={carbs} unit="g" color={t.carbs} />
+              </View>
+              <ProgressBar label="Fat" value={fat} unit="g" color={t.fat} />
+            </View>
+          </View>
+          <Note>
+            {target
+              ? `Target = ${data.adaptive ? 'your maintenance from your weight trend' : 'maintenance from your watch'} ${goalDelta < 0 ? `minus your ${r(-goalDelta)} kcal deficit` : goalDelta > 0 ? `plus your ${r(goalDelta)} kcal surplus` : ''}. `
+              : ''}
+            {`Burned keeps rising through the day${data.burnSource ? ` (from ${data.burnSource})` : ''}, so the balance settles by evening.`}
+          </Note>
         </Card>
 
-        <FocusCard sections={focusSections} inferred={focus.inferred} loading={focusLoading} />
+        <View style={styles.actions}>
+          <Button title="Log a meal" icon={ICONS.plus} onPress={() => router.navigate('/log')} />
+          <Button title="Body" icon={ICONS.body} variant="secondary" onPress={() => router.push('/body')} />
+        </View>
+
+        <Card title="Meals today" icon={ICONS.food} tint={t.energy} right={today.meals.length ? <Text style={{ color: t.muted, fontSize: 13 }}>{today.meals.length}</Text> : undefined}>
+          {today.meals.length === 0 ? (
+            <Text style={{ color: t.muted }}>Nothing logged yet. Snap a photo or describe what you ate.</Text>
+          ) : (
+            today.meals.map((m, i) => (
+              <Pressable
+                key={m.id}
+                onPress={() => router.push(`/meal/${m.id}`)}
+                style={({ pressed }) => [styles.meal, i > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: t.border }, pressed && { opacity: 0.6 }]}
+              >
+                <View style={{ flex: 1 }}>
+                  <Text style={{ color: t.text, fontWeight: '600', fontSize: 15 }} numberOfLines={1}>
+                    {m.label}
+                  </Text>
+                  <Text style={{ color: t.muted, fontSize: 12, marginTop: 2 }}>
+                    {new Date(m.eatenAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })} · P {r(m.protein_g)} · C {r(m.carbs_g)} · F {r(m.fat_g)}
+                  </Text>
+                </View>
+                <Text style={[styles.mealKcal, { color: t.text }]}>{r(m.calories)}</Text>
+                <Text style={{ color: t.muted, fontSize: 12, marginLeft: 3, marginRight: 6 }}>kcal</Text>
+                <Icon name={ICONS.chevron} size={12} color={t.muted} />
+              </Pressable>
+            ))
+          )}
+        </Card>
+
         <DayWorkouts
           title="Workouts today"
           entries={training?.entries ?? null}
@@ -208,37 +267,54 @@ export default function Dashboard() {
           units={u}
           emptyText="No workouts yet today. Runs, swims and rides show up once your watch syncs to Garmin Connect; gym sessions once they're in Hevy."
         />
+        <FocusCard sections={focusSections} inferred={focus.inferred} loading={focusLoading} />
+
+        {w && (rhrToday || hrv || sleep || vo2) ? (
+          <Card title="Recovery" icon={ICONS.heart} tint={t.recovery}>
+            <View style={layout.row}>
+              <Stat
+                label={rhrAvg ? `resting HR · avg ${Math.round(rhrAvg)}` : 'resting HR'}
+                value={rhrToday ? String(rhrToday) : '—'}
+                color={rhrToday && rhrAvg && rhrToday - rhrAvg >= 5 ? t.warn : undefined}
+              />
+              <Stat label={hrv?.status ? `HRV · ${hrv.status.toLowerCase()}` : 'HRV'} value={hrv?.lastNightAvg ? String(Math.round(hrv.lastNightAvg)) : '—'} />
+              <Stat label="sleep" unit="h" value={sleep ? sleep.hours.toFixed(1) : '—'} color={sleep && sleep.hours < 6.5 ? t.warn : undefined} />
+              <Stat label="VO₂ max" value={vo2 ? vo2.value.toFixed(0) : '—'} />
+            </View>
+            <Note>A resting heart rate 5+ bpm above your average, or HRV below baseline for several days, usually means you need more recovery.</Note>
+          </Card>
+        ) : null}
         {w ? <StepsCard days={w.days} /> : null}
-        <TrophiesCard items={trophies} units={u} />
-        <Card title="Last 7 days">
+
+        <Card title="Last 7 days" icon={ICONS.trend} tint={t.accent}>
           {status && track && avgIntake !== null && maintenance !== null ? (
             <>
               <Text style={[styles.status, { color: statusColor }]}>
-                {status === 'maintenance' ? 'At maintenance' : `In a ${status}`} · {avgBalance! > 0 ? '+' : ''}
-                {r(avgBalance!)} kcal/day
+                {status === 'maintenance' ? 'At maintenance' : `In a ${status}`}
+                <Text style={{ color: t.muted, fontSize: 15, fontWeight: '600' }}>{`  ${avgBalance! > 0 ? '+' : ''}${r(avgBalance!)} kcal/day`}</Text>
               </Text>
               <Text style={{ color: track.ok ? t.good : t.warn, marginTop: 4 }}>{track.message}</Text>
-              <View style={[styles.row, { marginTop: 14 }]}>
+              <View style={[layout.row, { marginTop: 16 }]}>
                 <Stat label="avg eaten" value={r(avgIntake)} />
                 <Stat label="maintenance" value={r(maintenance)} />
                 <Stat label="avg protein" value={avgProtein !== null ? `${r(avgProtein)}g` : '—'} />
               </View>
-              <Text style={[styles.note, { color: t.muted }]}>
+              <Note>
                 {data.adaptive
                   ? 'Maintenance is calculated from your weight trend.'
                   : 'Maintenance is from your watch, which often overestimates. Log 10 days and weigh in a few times to get a better estimate.'}{' '}
                 Based on {recent.length} logged day{recent.length === 1 ? '' : 's'}.
-              </Text>
+              </Note>
             </>
           ) : (
             <Text style={{ color: t.muted }}>{"Log meals for a few days to see how you're tracking."}</Text>
           )}
         </Card>
 
-        <Card title="Body weight">
+        <Card title="Body weight" icon={ICONS.weight} tint={t.body}>
           {data.latestWeightKg ? (
             <>
-              <View style={styles.row}>
+              <View style={layout.row}>
                 <Stat label="latest" value={fmtWeight(data.latestWeightKg, u)} />
                 <Stat
                   label={`${u} / week`}
@@ -247,73 +323,35 @@ export default function Dashboard() {
                 />
                 <Stat label="% / week" value={pctPerWeek !== null ? `${pctPerWeek > 0 ? '+' : ''}${pctPerWeek.toFixed(2)}%` : '—'} />
               </View>
-              <Text style={[styles.note, { color: t.muted }]}>
-                {pctPerWeek === null
-                  ? 'Weigh in at least 4 times over a few weeks to see your trend.'
-                  : `Healthy range for your goal: ${lo}% to ${hi}% per week. `}
+              <Note>
+                {pctPerWeek === null ? 'Weigh in at least 4 times over a few weeks to see your trend.' : `Healthy range for your goal: ${lo}% to ${hi}% per week. `}
                 {toTarget !== null && goal.targetWeightKg
-                  ? `${fmtWeight(Math.abs(toTarget), u)} to go to ${fmtWeight(goal.targetWeightKg, u)}${
-                      weeksToTarget ? `, about ${Math.ceil(weeksToTarget)} weeks at this rate` : ''
-                    }.`
+                  ? `${fmtWeight(Math.abs(toTarget), u)} to go to ${fmtWeight(goal.targetWeightKg, u)}${weeksToTarget ? `, about ${Math.ceil(weeksToTarget)} weeks at this rate` : ''}.`
                   : ''}
-              </Text>
+              </Note>
             </>
           ) : (
-            <Text style={{ color: t.muted }}>{health.enabled
+            <Text style={{ color: t.muted }}>
+              {health.enabled
                 ? `No weigh-ins found in ${health.name} or Garmin. Weigh-ins from a smart scale or entered by hand will show up here.`
-                : 'No weigh-ins found in Garmin. Use a Garmin scale, or log your weight in the Garmin Connect app.'}</Text>
+                : 'No weigh-ins found in Garmin. Use a Garmin scale, or log your weight in the Garmin Connect app.'}
+            </Text>
           )}
         </Card>
         <BodyCard rows={body} weights={data.weights} units={u} />
 
         {data.adaptive ? (
-          <Card title="Your real maintenance">
-            <View style={styles.row}>
+          <Card title="Your real maintenance" icon={ICONS.target} tint={t.energy}>
+            <View style={layout.row}>
               <Stat label="from weight trend" value={r(data.adaptive.tdee)} />
               <Stat label="watch says" value={avgBurn ? r(avgBurn) : '—'} />
             </View>
-            <Text style={[styles.note, { color: t.muted }]}>
+            <Note>
               Based on {data.adaptive.daysUsed} logged days averaging {r(data.adaptive.avgIntake)} kcal.
-            </Text>
+            </Note>
           </Card>
         ) : null}
-
-        {w && (rhrToday || hrv || sleep || vo2) ? (
-          <Card title="Recovery (Garmin)">
-            <View style={styles.row}>
-              <Stat
-                label={rhrAvg ? `resting HR (avg ${Math.round(rhrAvg)})` : 'resting HR'}
-                value={rhrToday ? String(rhrToday) : '—'}
-                color={rhrToday && rhrAvg && rhrToday - rhrAvg >= 5 ? t.warn : undefined}
-              />
-              <Stat label={hrv?.status ? `HRV · ${hrv.status.toLowerCase()}` : 'HRV'} value={hrv?.lastNightAvg ? String(Math.round(hrv.lastNightAvg)) : '—'} />
-              <Stat label="sleep (h)" value={sleep ? sleep.hours.toFixed(1) : '—'} color={sleep && sleep.hours < 6.5 ? t.warn : undefined} />
-              <Stat label="VO₂ max" value={vo2 ? vo2.value.toFixed(0) : '—'} />
-            </View>
-            <Text style={[styles.note, { color: t.muted }]}>
-              A resting heart rate 5+ bpm above your average, or HRV below baseline for several days, usually means you need more recovery.
-            </Text>
-          </Card>
-        ) : null}
-
-        <Card title="Meals today">
-          {today.meals.length === 0 ? (
-            <Text style={{ color: t.muted }}>Nothing logged yet.</Text>
-          ) : (
-            today.meals.map((m) => (
-              <Pressable key={m.id} onPress={() => router.push(`/meal/${m.id}`)} style={styles.meal}>
-                <View style={{ flex: 1 }}>
-                  <Text style={{ color: t.text, fontWeight: '600' }}>{m.label}</Text>
-                  <Text style={{ color: t.muted, fontSize: 12 }}>
-                    P {r(m.protein_g)}g · C {r(m.carbs_g)}g · F {r(m.fat_g)}g
-                  </Text>
-                </View>
-                <Text style={{ color: t.text, fontVariant: ['tabular-nums'] }}>{r(m.calories)} kcal ›</Text>
-              </Pressable>
-            ))
-          )}
-          {today.meals.length ? <Text style={[styles.note, { color: t.muted }]}>Tap a meal to correct or delete it.</Text> : null}
-        </Card>
+        <TrophiesCard items={trophies} units={u} />
       </ScrollView>
       <Celebration
         items={celebrate}
@@ -328,13 +366,15 @@ export default function Dashboard() {
 }
 
 const styles = StyleSheet.create({
-  container: { padding: 16, paddingBottom: 40 },
-  titleRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 },
-  h1: { fontSize: 32, fontWeight: '800', marginBottom: 12 },
-  row: { flexDirection: 'row' },
-  between: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 6 },
-  track: { height: 8, borderRadius: 4, overflow: 'hidden' },
+  hero: { flexDirection: 'row', alignItems: 'center', gap: 18 },
+  ringValue: { fontSize: 30, fontWeight: '800', fontVariant: ['tabular-nums'], letterSpacing: -0.8 },
+  ringLabel: { fontSize: 12, marginTop: 1 },
+  side: {},
+  sideLabel: { fontSize: 12, fontWeight: '600' },
+  sideValue: { fontSize: 20, fontWeight: '700', fontVariant: ['tabular-nums'], marginTop: 1 },
+  macros: { marginTop: 18, gap: 12 },
+  actions: { flexDirection: 'row', gap: 10, marginBottom: 14 },
   status: { fontSize: 22, fontWeight: '700' },
-  note: { fontSize: 12, marginTop: 10, lineHeight: 17 },
-  meal: { flexDirection: 'row', alignItems: 'center', paddingVertical: 10 },
+  meal: { flexDirection: 'row', alignItems: 'center', paddingVertical: 11 },
+  mealKcal: { fontSize: 16, fontWeight: '700', fontVariant: ['tabular-nums'] },
 });

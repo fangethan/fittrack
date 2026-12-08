@@ -12,7 +12,7 @@ import { MealEditor } from '@/components/MealEditor';
 import { aiNote, analyzeMealPhoto, estimateMealText, type AiInfo } from '@/lib/api';
 import { addMeal, blankItem, foodToItem, getSettings, listFoods, type MealItem } from '@/lib/db';
 import { dayKey } from '@/lib/energy';
-import { Card, useTheme } from '@/lib/ui';
+import { Card, ScreenHeader, useTheme } from '@/lib/ui';
 
 type Mode = 'photo' | 'describe' | 'foods' | 'manual';
 type Draft = { label: string; items: MealItem[]; notes?: string; ai?: AiInfo; key: number };
@@ -98,15 +98,15 @@ export default function LogMeal() {
     } else router.navigate('/');
   };
 
-  const input = [styles.input, { color: t.text, borderColor: t.border, backgroundColor: t.card }];
+  const input = [styles.input, { color: t.text, backgroundColor: t.cardAlt }];
 
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: t.bg }} edges={['top']}>
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
-          <Text style={[styles.h1, { color: t.text }]}>Log food</Text>
+          <ScreenHeader title="Log food" />
           {forDate ? (
-            <View style={[styles.banner, { backgroundColor: t.card, borderColor: t.accent }]}>
+            <View style={[styles.banner, { backgroundColor: `${t.accent}1F` }]}>
               <Text style={{ color: t.text, flex: 1 }}>
                 Adding to {forDate.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'short' })}
               </Text>
@@ -204,10 +204,9 @@ export default function LogMeal() {
 
 const styles = StyleSheet.create({
   container: { padding: 16, paddingBottom: 40 },
-  h1: { fontSize: 32, fontWeight: '800', marginBottom: 12 },
   row: { flexDirection: 'row', marginBottom: 12 },
   photo: { width: '100%', aspectRatio: 4 / 3, borderRadius: 14, marginBottom: 12 },
-  input: { borderWidth: StyleSheet.hairlineWidth, borderRadius: 10, padding: 12, fontSize: 15, marginBottom: 12 },
+  input: { borderRadius: 12, padding: 12, fontSize: 15, marginBottom: 12 },
   note: { fontSize: 12, lineHeight: 17 },
-  banner: { flexDirection: 'row', alignItems: 'center', borderWidth: 1.5, borderRadius: 12, padding: 10, marginBottom: 12 },
+  banner: { flexDirection: 'row', alignItems: 'center', borderRadius: 14, padding: 12, marginBottom: 12 },
 });

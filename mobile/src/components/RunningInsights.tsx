@@ -2,7 +2,7 @@ import { StyleSheet, Text, View } from 'react-native';
 
 import type { RunType, SportStats } from '@/lib/coach-types';
 import { RUN_TYPE } from '@/lib/runs';
-import { Card, useTheme } from '@/lib/ui';
+import { Card, ICONS, useTheme } from '@/lib/ui';
 import { fmtDistance, fmtDuration, fmtRunPace, type Units } from '@/lib/units';
 
 const ORDER: RunType[] = ['easy', 'long', 'tempo', 'interval', 'moderate', 'unrated'];
@@ -37,9 +37,9 @@ export function RunningInsights({ stats, units: u }: { stats: SportStats; units:
 
   return (
     <>
-      <Card title="Your runs · last 4 weeks">
+      <Card title="Your runs · last 4 weeks" icon={ICONS.workout} tint={t.training}>
         {mix.latestSpike ? (
-          <View style={[styles.alert, { borderColor: t.warn }]}>
+          <View style={[styles.alert, { backgroundColor: `${t.warn}1F` }]}>
             <Text style={{ color: t.warn, fontWeight: '700' }}>⚠️ Big jump in run length</Text>
             <Text style={{ color: t.text, fontSize: 13, lineHeight: 18, marginTop: 2 }}>
               {mix.latestSpike.name ?? 'A run'} on {mix.latestSpike.date} was {fmtDistance(mix.latestSpike.distanceM, u)}, {mix.latestSpike.pct}% longer than your longest
@@ -71,7 +71,7 @@ export function RunningInsights({ stats, units: u }: { stats: SportStats; units:
       </Card>
 
       {paces ? (
-        <Card title="Your training paces">
+        <Card title="Your training paces" icon={ICONS.target} tint={t.training}>
           {[
             ['🌱 Easy & long runs', `${fmtRunPace(paces.easy[0], u).split(' ')[0]}–${fmtRunPace(paces.easy[1], u)}`],
             ['🏁 Marathon pace', fmtRunPace(paces.marathon, u)],
@@ -95,7 +95,7 @@ export function RunningInsights({ stats, units: u }: { stats: SportStats; units:
 }
 
 const styles = StyleSheet.create({
-  alert: { borderWidth: 1, borderRadius: 10, padding: 10, marginBottom: 10 },
+  alert: { borderRadius: 14, padding: 12, marginBottom: 10 },
   mixRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: 4 },
   mixLabel: { width: 120, fontSize: 13 },
   track: { flex: 1, height: 8, borderRadius: 4, overflow: 'hidden' },

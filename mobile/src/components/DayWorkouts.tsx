@@ -4,7 +4,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { ZoneBar } from '@/components/HeartZones';
 import { RunTag } from '@/components/RunTag';
 import { fmtSportPace, gymTotals, parseLocal, setSummary, SPORT_EMOJI, type DayEntry, type DaySession } from '@/lib/day';
-import { Card, useTheme } from '@/lib/ui';
+import { Card, ICONS, useTheme } from '@/lib/ui';
 import { fmtDistance, fmtLoad, type Units } from '@/lib/units';
 
 const time = (d: Date) => d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
@@ -125,7 +125,7 @@ export function DayWorkouts({
 }) {
   const t = useTheme();
   return (
-    <Card title={title}>
+    <Card title={title} icon={ICONS.workout} tint={t.training}>
       {entries === null ? (
         <Text style={{ color: t.muted }}>Loading…</Text>
       ) : entries.length === 0 ? (

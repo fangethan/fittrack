@@ -8,7 +8,7 @@ import { Button, Segmented } from '@/components/Button';
 import { fetchStatus, fmtTime, type ServerStatus } from '@/lib/api';
 import { getSettings, saveSettings, type Settings } from '@/lib/db';
 import { health } from '@/lib/health';
-import { Card, useTheme } from '@/lib/ui';
+import { BackButton, Card, ICONS, ScreenHeader, useTheme } from '@/lib/ui';
 import { fmtWeight } from '@/lib/units';
 
 const GOAL_LABEL = { lose: 'Lose fat', maintain: 'Maintain', gain: 'Build muscle' } as const;
@@ -55,10 +55,11 @@ export default function SettingsScreen() {
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: t.bg }} edges={['top']}>
       <ScrollView contentContainerStyle={styles.container}>
-        <Text style={[styles.h1, { color: t.text }]}>Settings</Text>
+        <BackButton />
+        <ScreenHeader title="Settings" />
 
         {s && g ? (
-          <Card title="Goals">
+          <Card title="Goals" icon={ICONS.target} tint={t.accent}>
             <Text style={{ color: t.text, lineHeight: 21 }}>
               {GOAL_LABEL[g.body.goal]}
               {g.body.goal !== 'maintain' ? ` · ${g.body.targetDelta} kcal/day ${g.body.goal === 'lose' ? 'deficit' : 'surplus'}` : ''}
@@ -94,7 +95,7 @@ export default function SettingsScreen() {
         ) : null}
 
         {s ? (
-          <Card title="AI model">
+          <Card title="AI model" icon={ICONS.sparkles} tint={t.accent}>
             <Segmented
               value={s.aiModel}
               onChange={(aiModel) => {
@@ -120,7 +121,7 @@ export default function SettingsScreen() {
           </Card>
         ) : null}
 
-        <Card title="Connections">
+        <Card title="Connections" icon={ICONS.sync} tint={t.accent}>
           {status === 'error' ? (
             <Text style={{ color: t.bad, marginBottom: 8 }}>Can&apos;t reach the FitTrack server. Check EXPO_PUBLIC_API_URL and that it&apos;s running.</Text>
           ) : status ? (
@@ -148,6 +149,5 @@ export default function SettingsScreen() {
 
 const styles = StyleSheet.create({
   container: { padding: 16, paddingBottom: 40 },
-  h1: { fontSize: 32, fontWeight: '800', marginBottom: 12 },
   statusRow: { flexDirection: 'row', alignItems: 'flex-start', paddingVertical: 6 },
 });

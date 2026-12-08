@@ -1,4 +1,4 @@
-import { router, useFocusEffect } from 'expo-router';
+import { useFocusEffect } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
 import { useCallback, useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
@@ -7,7 +7,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Celebration } from '@/components/Celebration';
 import { CATEGORY_EMOJI, fmtAchievement, refreshAchievements, type AchievementsData } from '@/lib/achievements';
 import { achievementHistory, getSettings, listAchievements, markCelebrated, type StoredAchievement } from '@/lib/db';
-import { Card, Stat, useTheme } from '@/lib/ui';
+import { BackButton, Card, ICONS, ScreenHeader, Stat, useTheme } from '@/lib/ui';
 import type { Units } from '@/lib/units';
 
 const SECTIONS = [
@@ -66,13 +66,11 @@ export default function Trophies() {
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: t.bg }} edges={['top']}>
       <ScrollView contentContainerStyle={styles.container} refreshControl={<RefreshControl refreshing={loading} onRefresh={load} />}>
-        <Pressable onPress={() => router.back()} hitSlop={10}>
-          <Text style={{ color: t.accent, fontSize: 16, marginBottom: 8 }}>‹ Back</Text>
-        </Pressable>
-        <Text style={[styles.h1, { color: t.text }]}>🏆 Trophies</Text>
+        <BackButton />
+        <ScreenHeader title="Trophies" />
 
         {extra ? (
-          <Card title="Streaks">
+          <Card title="Streaks" icon={ICONS.energy} tint={t.warn}>
             <View style={styles.row}>
               <Stat label="step goal 🔥" value={extra.streaks.steps ? `${extra.streaks.steps.current}d` : '—'} />
               <Stat label="best step streak" value={extra.streaks.steps ? `${extra.streaks.steps.best}d` : '—'} />
@@ -174,7 +172,6 @@ export default function Trophies() {
 
 const styles = StyleSheet.create({
   container: { padding: 16, paddingBottom: 40 },
-  h1: { fontSize: 32, fontWeight: '800', marginBottom: 12 },
   row: { flexDirection: 'row' },
   note: { fontSize: 12, marginTop: 10, lineHeight: 17 },
   rec: { paddingVertical: 10, borderTopWidth: StyleSheet.hairlineWidth },

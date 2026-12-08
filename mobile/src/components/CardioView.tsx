@@ -5,7 +5,7 @@ import { ZoneBar, ZoneBreakdown } from "@/components/HeartZones";
 import { RunningInsights } from "@/components/RunningInsights";
 import { RunTag } from "@/components/RunTag";
 import { Fragment } from "react";
-import { Card, Stat, useTheme } from "@/lib/ui";
+import { Card, ICONS, Stat, useTheme } from '@/lib/ui';
 import { fmtDistance, fmtDuration, fmtRunPace, type Units } from "@/lib/units";
 
 const SPORT_LABEL: Record<Sport, string> = {
@@ -69,7 +69,7 @@ export function CardioView({
   return (
     <>
       {ramp !== null ? (
-        <Card title="Training load">
+        <Card title="Training load" icon={ICONS.trend} tint={t.training}>
           <Text
             style={{
               fontSize: 20,
@@ -234,7 +234,7 @@ export function CardioView({
           );
         })}
 
-      <Card title="Recent sessions">
+      <Card title="Recent sessions" icon={ICONS.workout} tint={t.training}>
         <Text style={{ color: t.muted, fontSize: 12, marginBottom: 4 }}>
           Bars show time in heart-rate zones: grey warm up, blue easy, green
           aerobic, orange threshold, red maximum.

@@ -1,7 +1,7 @@
 import { StyleSheet, Text, View } from 'react-native';
 
 import { muscleLabel, type TrainingSummary } from '@/lib/training';
-import { Card, Stat, useTheme } from '@/lib/ui';
+import { Card, ICONS, Stat, useTheme } from '@/lib/ui';
 import { fmtLift, toDisplay, type Units } from '@/lib/units';
 
 const r = (n: number) => Math.round(n).toLocaleString();
@@ -21,7 +21,7 @@ export function GymView({ data, units: u }: { data: TrainingSummary; units: Unit
     <>
         {thisWeek ? (
           <>
-            <Card title="This week">
+            <Card title="This week" icon={ICONS.calendar} tint={t.training}>
               <View style={styles.row}>
                 <Stat label="workouts" value={String(thisWeek.workouts)} />
                 <Stat label="hard sets" value={String(thisWeek.hardSets)} />
@@ -33,7 +33,7 @@ export function GymView({ data, units: u }: { data: TrainingSummary; units: Unit
               </Text>
             </Card>
 
-            <Card title="Weekly volume">
+            <Card title="Weekly volume" icon={ICONS.trend} tint={t.training}>
               <View style={styles.bars}>
                 {weeks.map((w, i) => (
                   <View key={w.weekStart} style={styles.barCol}>
@@ -54,7 +54,7 @@ export function GymView({ data, units: u }: { data: TrainingSummary; units: Unit
               <Text style={[styles.note, { color: t.muted }]}>This week is still in progress.</Text>
             </Card>
 
-            <Card title="Strength (estimated 1-rep max)">
+            <Card title="Strength (estimated 1-rep max)" icon={ICONS.gym} tint={t.training}>
               {data.lifts.length === 0 ? (
                 <Text style={{ color: t.muted }}>Log a weighted lift at least twice to see trends.</Text>
               ) : (
@@ -84,7 +84,7 @@ export function GymView({ data, units: u }: { data: TrainingSummary; units: Unit
               </Text>
             </Card>
 
-            <Card title="Sets per muscle group">
+            <Card title="Sets per muscle group" icon={ICONS.body} tint={t.training}>
               {data.muscles.length === 0 ? (
                 <Text style={{ color: t.muted }}>No sets logged yet.</Text>
               ) : (
@@ -105,7 +105,7 @@ export function GymView({ data, units: u }: { data: TrainingSummary; units: Unit
               </Text>
             </Card>
 
-            <Card title="Recent workouts">
+            <Card title="Recent workouts" icon={ICONS.workout} tint={t.training}>
               {data.recent.length === 0 ? (
                 <Text style={{ color: t.muted }}>No workouts in the last 8 weeks.</Text>
               ) : (
