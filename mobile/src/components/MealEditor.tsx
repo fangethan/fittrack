@@ -93,10 +93,12 @@ export function MealEditor({
             <View style={styles.itemRow}>
               <Pressable style={{ flex: 1 }} onPress={() => update(r.key, (x) => ({ ...x, open: !x.open }))}>
                 <Text style={{ color: r.item.name ? t.text : t.muted, fontWeight: '600' }}>{r.item.name || 'New item'}</Text>
-                <Text style={{ color: t.muted, fontSize: 12 }}>
+                <Text style={{ color: t.muted, fontSize: 12, marginTop: 2 }}>
                   {r.item.portion ? `${r.item.portion} · ` : ''}
-                  {r0(r.item.calories)} kcal · P {r0(r.item.protein_g)} C {r0(r.item.carbs_g)} F {r0(r.item.fat_g)}
-                  {r.item.saved_food_id ? ' · saved food' : ''}
+                  {r0(r.item.calories)} kcal{r.item.saved_food_id ? ' · saved food' : ''}
+                </Text>
+                <Text style={{ color: t.muted, fontSize: 12 }}>
+                  P {r0(r.item.protein_g)}g · C {r0(r.item.carbs_g)}g · F {r0(r.item.fat_g)}g
                 </Text>
                 <Text style={{ color: t.accent, fontSize: 12, marginTop: 2 }}>{r.open ? 'Hide details' : 'Edit details'}</Text>
               </Pressable>

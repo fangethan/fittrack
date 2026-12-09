@@ -16,7 +16,7 @@ import { getSettings, gymImportInfo, type GymImportInfo } from '@/lib/db';
 import { activeFocus, preferredTraining } from '@/lib/focus';
 import { loadGymSummary, type GymSource } from '@/lib/hevyImport';
 import type { TrainingSummary } from '@/lib/training';
-import { Card, ScreenHeader, useTheme } from '@/lib/ui';
+import { Card, ScreenHeader, TAB_BAR_CLEARANCE, useTheme } from '@/lib/ui';
 import type { Units } from '@/lib/units';
 
 type Tab = 'gym' | 'cardio';
@@ -91,5 +91,5 @@ export default function Training() {
 }
 
 const styles = StyleSheet.create({
-  container: { padding: 16, paddingBottom: 40 },
+  container: { padding: 16, paddingBottom: TAB_BAR_CLEARANCE },
 });

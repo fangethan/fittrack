@@ -283,8 +283,11 @@ export function Pill({ text, color }: { text: string; color: string }) {
 }
 
 /** Shared layout values so screens line up. */
+/** Bottom padding for scrolling tab screens, so the last button clears the floating tab bar. */
+export const TAB_BAR_CLEARANCE = 120;
+
 export const layout = StyleSheet.create({
-  screen: { paddingHorizontal: 16, paddingBottom: 48 },
+  screen: { paddingHorizontal: 16, paddingBottom: TAB_BAR_CLEARANCE },
   row: { flexDirection: 'row' },
   between: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
 });

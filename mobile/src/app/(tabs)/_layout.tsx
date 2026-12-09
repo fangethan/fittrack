@@ -9,7 +9,7 @@ import { useTheme } from '@/lib/ui';
 export default function TabsLayout() {
   const t = useTheme();
   return (
-    <NativeTabs tintColor={t.accent} minimizeBehavior="onScrollDown">
+    <NativeTabs tintColor={t.accent}>
       <NativeTabs.Trigger name="index">
         <NativeTabs.Trigger.Icon sf={{ default: 'flame', selected: 'flame.fill' }} md="local_fire_department" />
         <NativeTabs.Trigger.Label>Today</NativeTabs.Trigger.Label>

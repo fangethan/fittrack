@@ -11,7 +11,7 @@ import { CalorieChart, WeightChart } from '@/components/HistoryCharts';
 import { loadHistoryData } from '@/lib/data';
 import { startOfDay } from '@/lib/energy';
 import { buildHistory, RANGE_DAYS, type HistoryRange } from '@/lib/history';
-import { Card, ICONS, ScreenHeader, Stat, useTheme } from '@/lib/ui';
+import { Card, ICONS, ScreenHeader, Stat, TAB_BAR_CLEARANCE, useTheme } from '@/lib/ui';
 import { fmtWeight, toDisplay } from '@/lib/units';
 
 const r = (n: number) => Math.round(n).toLocaleString();
@@ -197,7 +197,7 @@ export default function History() {
 }
 
 const styles = StyleSheet.create({
-  container: { padding: 16, paddingBottom: 40 },
+  container: { padding: 16, paddingBottom: TAB_BAR_CLEARANCE },
   row: { flexDirection: 'row' },
   status: { fontSize: 20, fontWeight: '700' },
   note: { fontSize: 12, marginTop: 10, lineHeight: 17 },

@@ -10,7 +10,7 @@ import { gymWorkoutsForCoach } from '@/lib/hevyImport';
 import type { CoachArea, CoachFocus, CoachReport, CoachStatus } from '@/lib/coach-types';
 import { loadEnergyData } from '@/lib/data';
 import { getCoachReport, saveCoachReport } from '@/lib/db';
-import { Card, ICONS, ScreenHeader, useTheme } from '@/lib/ui';
+import { Card, ICONS, ScreenHeader, TAB_BAR_CLEARANCE, useTheme } from '@/lib/ui';
 
 const STATUS_LABEL: Record<CoachStatus, string> = {
   on_track: 'On track',
@@ -204,7 +204,7 @@ export default function Coach() {
 }
 
 const styles = StyleSheet.create({
-  container: { padding: 16, paddingBottom: 40 },
+  container: { padding: 16, paddingBottom: TAB_BAR_CLEARANCE },
   row: { flexDirection: 'row', marginBottom: 12 },
   headline: { fontSize: 18, fontWeight: '700', lineHeight: 24 },
   item: { paddingVertical: 8 },

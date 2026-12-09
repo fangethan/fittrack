@@ -1,10 +1,11 @@
-import { nextPacificMidnight, QuotaError, RefusedError, resetQuotaState, setGenerator, structuredCall, type GenerateRequest } from '../src/ai.ts';
+import { nextPacificMidnight, QuotaError, RefusedError, resetQuotaState, setGenerator, setRetryPause, structuredCall, type GenerateRequest } from '../src/ai.ts';
 import { analyzeMealPhoto } from '../src/meals.ts';
 const assert = (c: boolean, m: string) => { if (!c) { console.error('FAIL', m); process.exitCode = 1; } else console.log('ok  ', m); };
 
 // Fake Gemini: per-model behaviour, records which models were called.
 const quota = (kind: 'day' | 'minute') =>
   Object.assign(new Error('429 RESOURCE_EXHAUSTED'), { status: 429, error: { details: [{ quotaId: kind === 'day' ? 'GenerateRequestsPerDayPerProjectPerModel-FreeTier' : 'GenerateRequestsPerMinutePerProjectPerModel-FreeTier' }] } });
+setRetryPause(0);
 let calls: string[] = [];
 let timeouts: number[] = [];
 function fake(behaviour: Record<string, 'ok' | 'day' | 'minute' | 'empty' | 'slow' | 'busy'>) {
@@ -131,3 +132,46 @@ const s = seen as GenerateRequest | null;
 assert(s?.input[0].type === 'image' && (s.input[0] as { mime_type: string }).mime_type === 'image/jpeg' && s.input[1].type === 'text', 'photo request sends image then text');
 assert(meal.items[0].calories === 80 && meal.items[0].protein_g === 2.7 && meal.ai.model === 'flash' && meal.ai.fellBack === false, 'meal result: per-100 g values become totals for the grams, and carries the model that answered');
 setGenerator(null);
+
+// ---- Busy handling: Flash as a backup during its busy pause, and one retry before giving up ----
+function seq(script: Record<string, string[]>) {
+  calls = [];
+  const left = Object.fromEntries(Object.entries(script).map(([k, v]) => [k, [...v]]));
+  setGenerator(async (r: GenerateRequest) => {
+    calls.push(r.model);
+    const b = left[r.model]?.shift() ?? 'ok';
+    if (b === 'busy') throw Object.assign(new Error('503 high demand'), { status: 503 });
+    if (b === 'day') throw quota('day');
+    return JSON.stringify({ answer: r.model });
+  });
+}
+resetQuotaState();
+seq({ [FLASH]: ['busy'] }); await call('flash'); // Flash busy -> 15 min pause
+seq({ [LITE]: ['busy'], [FLASH]: ['ok'] });
+r = await call('flash');
+assert(calls.join() === `${LITE},${FLASH}` && r.model === 'flash' && !r.fellBack, 'in Flash busy pause: Flash-Lite busy -> Flash tried as backup and answers');
+seq({});
+await call('flash');
+assert(calls.join() === FLASH, 'Flash answered, so the pause ends and Flash goes first again');
+
+resetQuotaState();
+seq({ [LITE]: ['busy', 'ok'] });
+r = await call('flash-lite');
+assert(calls.join() === `${LITE},${LITE}` && r.model === 'flash-lite', 'Flash-Lite busy once: retried and answers');
+
+resetQuotaState();
+seq({ [LITE]: ['busy', 'busy', 'busy'] });
+err = null;
+try { await call('flash-lite'); } catch (e) { err = e; }
+assert(err instanceof QuotaError && /busy/.test(err.message) && calls.length === 2, 'Flash-Lite busy twice: one retry only, then a busy message');
+
+resetQuotaState();
+seq({ [FLASH]: ['busy'] }); await call('flash');
+seq({ [LITE]: ['busy'], [FLASH]: ['day'] });
+err = null;
+try { await call('flash'); } catch (e) { err = e; }
+assert(err instanceof QuotaError && /busy/.test(err.message), 'Flash-Lite busy and backup Flash out of quota: says busy, not "limit used up"');
+seq({});
+await call('flash');
+assert(calls.join() === LITE, '...and Flash is skipped until its quota resets');
+setGenerator(null); resetQuotaState();

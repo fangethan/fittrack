@@ -128,6 +128,9 @@ export const flashExhaustedUntil = () => (Date.now() < flashOutUntil ? flashOutU
  * 15-25 s for it to fail on every meal is what made estimates slow.
  */
 export const FLASH_BUSY_SKIP_MS = 15 * 60 * 1000;
+/** Pause before retrying a model that said it was busy. Tests set it to 0. */
+export let RETRY_PAUSE_MS = 1_500;
+export const setRetryPause = (ms: number) => (RETRY_PAUSE_MS = ms);
 let flashBusyUntil = 0;
 export function resetQuotaState() {
   flashOutUntil = 0;
@@ -148,12 +151,19 @@ export async function structuredCall(opts: {
   const start = Date.now();
   const flashOut = opts.prefer === 'flash' && Date.now() < flashOutUntil;
   const flashBusy = opts.prefer === 'flash' && !flashOut && Date.now() < flashBusyUntil;
-  const order: ModelPref[] = opts.prefer === 'flash' && !flashOut && !flashBusy ? ['flash', 'flash-lite'] : ['flash-lite'];
+  // While Flash is in its busy pause, Flash-Lite goes first but Flash is still a backup: if Flash-Lite is busy too,
+  // Flash may well have recovered, and trying it beats an error.
+  const order: ModelPref[] =
+    opts.prefer !== 'flash' || flashOut ? ['flash-lite'] : flashBusy ? ['flash-lite', 'flash'] : ['flash', 'flash-lite'];
   let reason: FallbackReason = flashOut ? 'quota' : flashBusy ? 'slow' : null;
-  for (const model of order) {
+  let retried = false;
+  for (let i = 0; i < order.length; i++) {
+    const model = order[i];
+    const isLast = i === order.length - 1;
     let text: string | null;
     const left = TOTAL_BUDGET_MS - (Date.now() - start);
-    const timeoutMs = model === 'flash' && order.length > 1 ? Math.min(FLASH_TIMEOUT_MS[opts.effort], left) : left;
+    if (left < 2_000) throw new QuotaError('The AI took too long to answer. Try again in a moment.', null);
+    const timeoutMs = !isLast ? Math.min(FLASH_TIMEOUT_MS[opts.effort], left) : left;
     const t0 = Date.now();
     try {
       text = await withDeadline(timeoutMs, (signal) =>
@@ -166,10 +176,17 @@ export async function structuredCall(opts: {
       countAiCall(model, false);
       log('ai', { model, effort: opts.effort, ms: Date.now() - t0, outcome });
       if (isTimeout(e) || isBusy(e)) {
-        if (model === 'flash' && order.length > 1) {
-          reason = 'slow';
-          flashBusyUntil = Date.now() + FLASH_BUSY_SKIP_MS;
-          continue; // Flash is slow or overloaded right now: Flash-Lite answers, and the next few minutes skip Flash
+        if (model === 'flash') flashBusyUntil = Date.now() + FLASH_BUSY_SKIP_MS; // the next few minutes try Flash-Lite first
+        if (!isLast) {
+          if (model === 'flash') reason = 'slow';
+          continue; // the other model answers this one
+        }
+        // Google's "busy" usually clears within seconds: one more go at the same model if there's time.
+        if (isBusy(e) && !retried && TOTAL_BUDGET_MS - (Date.now() - start) > 15_000) {
+          retried = true;
+          await new Promise((r) => setTimeout(r, RETRY_PAUSE_MS));
+          i--;
+          continue;
         }
         throw new QuotaError(
           isBusy(e) ? 'Google Gemini is busy right now. Try again in a moment.' : 'The AI took too long to answer. Try again in a moment.',
@@ -180,8 +197,12 @@ export async function structuredCall(opts: {
       const daily = isDaily(e);
       if (model === 'flash') {
         if (daily) flashOutUntil = nextPacificMidnight();
-        reason = 'quota';
-        continue; // per-minute or daily: this request goes to Flash-Lite
+        if (!isLast) {
+          reason = 'quota';
+          continue; // per-minute or daily: this request goes to Flash-Lite
+        }
+        // Flash was only the backup because Flash-Lite was busy, so busy is the real story.
+        throw new QuotaError('Google Gemini is busy right now. Try again in a moment.', null);
       }
       throw new QuotaError(
         daily
@@ -190,6 +211,7 @@ export async function structuredCall(opts: {
         daily ? nextPacificMidnight() : null,
       );
     }
+    if (model === 'flash') flashBusyUntil = 0; // Flash answered: back to trying it first
     if (!text) throw new RefusedError('The AI returned no answer for this (it may have been blocked). Try again or enter it manually.');
     const fellBack = opts.prefer === 'flash' && model !== 'flash';
     return { data: JSON.parse(text), model, fellBack, fallbackReason: fellBack ? reason : null, flashBackAt: flashExhaustedUntil() };

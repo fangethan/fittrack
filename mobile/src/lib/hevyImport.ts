@@ -4,7 +4,8 @@ import type { SQLiteDatabase } from 'expo-sqlite';
 
 import { fetchImportedSummary, fetchStatus, fetchTrainingSummary } from './api';
 import { gymImportInfo, gymWorkoutsSince, importGymWorkouts } from './db';
-import { HevyCsvError, parseHevyCsv } from './hevyCsv';
+import { HevyCsvError, parseHevyCsv, type ImportedWorkout } from './hevyCsv';
+import { parseHevyText } from './hevyText';
 import type { TrainingSummary } from './training';
 
 export type HevyImportResult = { added: number; updated: number; total: number; first: string; last: string };
@@ -25,6 +26,20 @@ export async function pickAndImportHevyExport(db: SQLiteDatabase): Promise<HevyI
   const { added, updated } = await importGymWorkouts(db, parsed.workouts);
   const ws = parsed.workouts;
   return { added, updated, total: ws.length, first: ws[0].start_time, last: ws[ws.length - 1].start_time };
+}
+
+export type HevyTextResult = { workout: ImportedWorkout; added: boolean; dateFound: boolean; sets: number };
+
+/**
+ * Saves one workout pasted as text (Hevy → workout → Share → Workout Text → Copy). A workout already here with the same
+ * start time (e.g. from an earlier CSV import) is replaced rather than duplicated.
+ */
+export async function importHevyText(db: SQLiteDatabase, text: string): Promise<HevyTextResult> {
+  const { workout, dateFound, sets } = parseHevyText(text);
+  const same = await db.getFirstAsync<{ id: string }>('SELECT id FROM gym_workouts WHERE start_time = ?', workout.start_time);
+  const w = same ? { ...workout, id: same.id } : workout;
+  const { added } = await importGymWorkouts(db, [w]);
+  return { workout: w, added: added > 0, dateFound, sets };
 }
 
 export const importErrorMessage = (e: unknown) =>

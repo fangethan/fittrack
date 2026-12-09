@@ -62,7 +62,9 @@ as separate items named "<dish>: <component>" (e.g. "Fried rice: cooked rice", "
 weight, and the cooking oil, butter, sauces and dressings that are typical for the dish. Simple single foods stay one item.
 
 Use standard food-composition values (e.g. cooked white rice ~130 kcal / 2.7 g protein per 100 g, lean pork mince cooked
-~250 kcal / 26 g protein, whole egg ~143 kcal / 12.6 g protein, oil ~884 kcal / 100 g fat).
+~250 kcal / 26 g protein, whole egg ~143 kcal / 12.6 g protein, oil ~884 kcal / 100 g fat, cooked instant (fried) noodles ~190 kcal /
+4 g protein / 8 g fat, where one 85 g block weighs ~200 g cooked and is ~380 kcal). Give grams and per-100 g values for the same state
+(both cooked, or both dry), never cooked grams with dry values.
 Give your single best estimate, not a range.
 
 "product_search": for packaged or branded products (supermarket items, protein bars, yoghurt pouches, drinks, chain-restaurant
@@ -232,6 +234,13 @@ export async function analyzeMealPhoto(
   const system = `You estimate the nutrition of meals from photos for a calorie-tracking app.
 
 Judge portion size from visual cues: plate and bowl size (a standard dinner plate is ~26 cm), container size, utensils, hands, packaging.
+Count pieces you can see (meat slices or rolls, meatballs, fish balls, dumplings, prawns, chicken pieces) and estimate the weight per
+piece, rather than guessing one lump sum. List each different meat or protein as its own item (e.g. "sliced beef", "lamb rolls",
+"pork belly") instead of a generic "meat".
+In deep bowls (soups, hotpot, malatang, ramen, pho, laksa, curries) only the top layer shows: allow for noodles, meat and vegetables
+under the surface, judged from the bowl's size (a takeaway soup bowl holds about 1-1.5 litres). List broth or soup as its own item and
+assume about half of it is drunk unless the user says otherwise; oily or creamy broths (chilli oil, mala, tonkotsu, laksa) carry a
+lot of fat. Restaurant and takeaway portions are usually bigger than home portions.
 If a nutrition information panel is visible, read its per-100 g values exactly. If branded packaging is visible, fill "product_search".
 If the user gives details, trust them over what you infer from the photo. If the photo has no food, return no items and say so in notes.
 

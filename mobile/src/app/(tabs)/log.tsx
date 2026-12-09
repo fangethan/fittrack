@@ -12,7 +12,7 @@ import { MealEditor } from '@/components/MealEditor';
 import { aiNote, analyzeMealPhoto, estimateMealText, type AiInfo } from '@/lib/api';
 import { addMeal, blankItem, foodToItem, getSettings, listFoods, type MealItem } from '@/lib/db';
 import { dayKey } from '@/lib/energy';
-import { Card, ScreenHeader, useTheme } from '@/lib/ui';
+import { Card, ScreenHeader, TAB_BAR_CLEARANCE, useTheme } from '@/lib/ui';
 
 type Mode = 'photo' | 'describe' | 'foods' | 'manual';
 type Draft = { label: string; items: MealItem[]; notes?: string; ai?: AiInfo; key: number };
@@ -24,6 +24,9 @@ function pastDate(param: string | undefined): Date | null {
   const [y, m, d] = param.split('-').map(Number);
   return new Date(y, m - 1, d, 12); // midday, so it lands on the right day in any timezone shift
 }
+
+/** A fresh key so the meal editor resets for each new estimate. */
+const draftKey = () => Date.now();
 
 export default function LogMeal() {
   const db = useSQLiteContext();
@@ -64,14 +67,39 @@ export default function LogMeal() {
     if (!res.canceled) setPhoto(res.assets[0].uri);
   };
 
-  const run = async (f: () => Promise<{ label: string; items: MealItem[]; notes: string; ai?: AiInfo }>) => {
+  /** Photo didn't work: carry what the user typed over to Describe, so they can say what's in it instead. */
+  const describeInstead = () => {
+    const note = hint.trim();
+    setPhoto(null);
+    setHint('');
+    setMode('describe');
+    setText(note);
+  };
+
+  const run = async (f: () => Promise<{ label: string; items: MealItem[]; notes: string; ai?: AiInfo }>, fromPhoto = false) => {
     setBusy(true);
     try {
       const r = await f();
-      if (!r.items.length) Alert.alert('No food found', r.notes || 'Try again with more detail.');
-      else setDraft({ ...r, key: Date.now() });
+      if (!r.items.length)
+        Alert.alert(
+          'No food found',
+          r.notes || 'Try again with more detail.',
+          fromPhoto ? [{ text: 'OK', style: 'cancel' }, { text: 'Describe instead', onPress: describeInstead }] : undefined,
+        );
+      else setDraft({ ...r, key: draftKey() });
     } catch (e) {
-      Alert.alert('Could not estimate', e instanceof Error ? e.message : String(e));
+      const msg = e instanceof Error ? e.message : String(e);
+      Alert.alert(
+        'Could not estimate',
+        fromPhoto ? `${msg}\n\nYou can try again, or describe the meal in words instead.` : msg,
+        fromPhoto
+          ? [
+              { text: 'Describe instead', onPress: describeInstead },
+              { text: 'Try again', onPress: () => analyzePhoto() },
+              { text: 'Cancel', style: 'cancel' },
+            ]
+          : undefined,
+      );
     } finally {
       setBusy(false);
     }
@@ -84,7 +112,7 @@ export default function LogMeal() {
       const img = await rendered.saveAsync({ format: SaveFormat.JPEG, compress: 0.7, base64: true });
       if (!img.base64) throw new Error('Could not encode photo');
       return analyzeMealPhoto(img.base64, hint.trim() || undefined, await listFoods(db), (await getSettings(db)).aiModel);
-    });
+    }, true);
 
   const analyzeText = () => run(async () => estimateMealText(text.trim(), await listFoods(db), (await getSettings(db)).aiModel));
 
@@ -137,7 +165,7 @@ export default function LogMeal() {
                 <TextInput
                   value={hint}
                   onChangeText={setHint}
-                  placeholder="Optional details, e.g. 'cooked in butter, large bowl'"
+                  placeholder="Optional: what's in it, e.g. 'beef and lamb rolls, 2 meatballs, drank half the soup'"
                   placeholderTextColor={t.muted}
                   style={input}
                 />
@@ -203,7 +231,7 @@ export default function LogMeal() {
 }
 
 const styles = StyleSheet.create({
-  container: { padding: 16, paddingBottom: 40 },
+  container: { padding: 16, paddingBottom: TAB_BAR_CLEARANCE },
   row: { flexDirection: 'row', marginBottom: 12 },
   photo: { width: '100%', aspectRatio: 4 / 3, borderRadius: 14, marginBottom: 12 },
   input: { borderRadius: 12, padding: 12, fontSize: 15, marginBottom: 12 },
