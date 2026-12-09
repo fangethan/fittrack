@@ -17,10 +17,11 @@ A review of how FitTrack is built, shipped and run today (December 2026), with r
 
 ## Recommendations
 
-### 1. Back up the phone's data (do first)
+### 1. Back up the phone's data (done)
 The biggest real risk is losing history, not downtime.
-- Add a `POST /v1/backup` endpoint that stores a JSON export of the SQLite tables in `server/data/backups/YYYY-MM-DD.json` (git-ignored), keeping the last 30. The app sends one after each sync, at most once a day.
-- Add **Export data** and **Restore from backup** buttons in Settings.
+- After a sync, at most once a day, the app sends a copy of every table to `POST /v1/backup`. The server keeps `server/data/backups/fittrack-YYYY-MM-DD.json` (git-ignored, readable only by you), the newest 30.
+- Settings → Backups shows the last copy and has **Back up now** and **Restore…** (pick a day; replaces the phone's data in one transaction).
+- A phone with no meals, foods, measurements or workouts never sends a copy, so a fresh install can't overwrite a good one.
 - Optional: have Time Machine or iCloud Drive cover `server/data/`, so the backup has a second copy off the Mac.
 
 ### 2. CI on every push (done in this change)
@@ -41,12 +42,12 @@ Choose one:
 ### 4. Keep the server running without a terminal
 - Run it with a `launchd` agent (`~/Library/LaunchAgents/com.fittrack.server.plist`) using `npm start` (no watch), `KeepAlive` and `RunAtLoad`. It then starts at login and restarts on crash.
 - Stop the Mac sleeping on power (`pmset -c sleep 0`), or accept downtime while the lid is closed.
-- Add a `GET /health` (no auth) that reports uptime, version (git SHA), and whether Gemini, Hevy and Garmin are configured. The app already shows "can't reach server"; this lets it say why.
+- `GET /health` (no token) reports `ok`, the git commit running and uptime. (Done.)
 - Later, if the Mac being off is a pain: move the server to a small always-on box (a Raspberry Pi at home on Tailscale, or Fly.io with Tailscale). The server is stateless apart from backups, so this is a small move.
 
 ### 5. Observability sized for one person
-- **Structured logs:** one JSON line per request (route, status, duration, and for AI calls: model used, fallback reason, label-lookup hits) written to `server/data/logs/` with daily rotation. Use `pino`, which is light and has a pretty-printer for the terminal.
-- **AI usage counter:** count Flash and Flash-Lite calls per day and show them in Settings ("Flash 7/20 today"). This answers the recurring "did it use Flash?" question.
+- **Logs (done):** one JSON line per request (method, path, status, ms) and per AI call (model, effort, ms, outcome: ok, busy, timeout, quota) in `server/data/logs/YYYY-MM-DD.jsonl`, kept 14 days. No bodies, queries or tokens are logged. Read the latest with `tail -f server/data/logs/$(date +%F).jsonl`.
+- **AI usage counter (done):** Flash and Flash-Lite calls per Pacific day (when Gemini's quotas reset), failures included because Google counts them. Shown in Settings under AI model as "Today: Flash 7 of 20".
 - **Crash reporting in the app:** Sentry's free tier with `@sentry/react-native` (it has an Expo config plugin) catches JS crashes on the phone, which today are invisible. Scrub meal text before sending if you want health data kept off a third party.
 - **Uptime ping:** a free monitor (e.g. Healthchecks.io) that `launchd` pings every few minutes, so you get a phone alert when the server is down rather than finding out when logging lunch.
 
@@ -56,4 +57,4 @@ Choose one:
 - Rotate `APP_TOKEN` if the app binary is ever shared, since it is readable from the bundle.
 
 ## Suggested order
-1. Upgrade CocoaPods (unblocks rebuilds). 2. Push CI and turn on branch protection and secret scanning. 3. Backups. 4. `launchd` and `/health`. 5. Logs and the AI usage counter. 6. Decide on the Apple Developer Program and EAS.
+1. Upgrade CocoaPods (unblocks rebuilds; the app needs one to get backups and the new UI). 2. Push CI and turn on branch protection and secret scanning. 3. `launchd`. 4. Crash reporting and an uptime monitor. 5. Decide on the Apple Developer Program and EAS.

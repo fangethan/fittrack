@@ -94,6 +94,9 @@ The server runs on your Mac, so the phone needs a private route to it:
 ### Day to day
 
 - **Start the server** after a restart: `cd server && npm run dev` (leave the window open).
+- **Is it up?** `curl localhost:8787/health` shows the commit it's running and its uptime.
+- **Logs:** `tail -f server/data/logs/$(date +%F).jsonl`: one line per request and per AI call (which model, how long, ok/busy/timeout/quota). Kept 14 days.
+- **Backups:** the app sends a copy of all its data once a day when it syncs; `server/data/backups/` keeps the last 30 days. Restore from Settings → Backups. `server/data/` is git-ignored: keep it in Time Machine for a second copy.
 - **Reinstall the app** every 7 days, or after app code changes: plug in and unlock the phone, then from `mobile/` run `npx expo run:ios --device --configuration Release`. Server-only changes apply without a reinstall.
 
 ### 4. Phone and accounts

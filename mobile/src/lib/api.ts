@@ -1,4 +1,5 @@
 import type { CardioSummary, CoachReport, CoachRequest, RecordsSummary, Wellness } from './coach-types';
+import type { BackupData, BackupInfo } from './backup';
 import type { AiModel, MealItem, SavedFood } from './db';
 import type { DayResponse } from './day';
 import type { ImportedWorkout } from './hevyCsv';
@@ -84,7 +85,9 @@ export const fetchGarminWeights = (days: number) =>
   call<{ date: string; kg: number; bodyFat?: number | null }[]>(`/v1/garmin/weights?days=${Math.min(days, 366)}&tzOffset=${tzOffset()}`);
 export const fetchWellness = (days = 21) => call<Wellness>(`/v1/garmin/wellness?days=${days}&tzOffset=${tzOffset()}`);
 
-export type ServerStatus = { hevy: boolean; garmin: boolean; ai: boolean; flashExhaustedUntil?: number | null };
+/** Today's AI calls per model (Pacific day, when Gemini's free quotas reset). */
+export type AiUsage = { day: string; models: Partial<Record<AiModel, { calls: number; ok: number; failed: number }>> };
+export type ServerStatus = { hevy: boolean; garmin: boolean; ai: boolean; flashExhaustedUntil?: number | null; aiUsage?: AiUsage; flashDailyLimit?: number };
 let statusCache: Promise<ServerStatus> | null = null;
 /** Which integrations the server has keys for. Cached (pass `fresh` to re-check); a failed check is retried next time. */
 export function fetchStatus(fresh = false) {
@@ -106,3 +109,10 @@ export const syncNow = () => call<{ garmin: boolean; cleared: boolean; syncedAt:
 export const fetchDay = (date: string) => call<DayResponse>(`/v1/day?date=${date}&tzOffset=${tzOffset()}`);
 /** Best runs, swims, rides and step days from Garmin, plus totals for badges. */
 export const fetchRecords = () => call<RecordsSummary>(`/v1/records?tzOffset=${tzOffset()}`);
+
+// ---------- Backups (kept on the server; see lib/backup.ts) ----------
+
+const BACKUP_TIMEOUT_MS = 60_000;
+export const uploadBackup = (data: BackupData) => call<BackupInfo>('/v1/backup', { method: 'POST', body: data, timeoutMs: BACKUP_TIMEOUT_MS });
+export const listBackups = () => call<BackupInfo[]>('/v1/backups');
+export const fetchBackup = (name: string) => call<BackupData>(`/v1/backups/${encodeURIComponent(name)}`, { timeoutMs: BACKUP_TIMEOUT_MS });

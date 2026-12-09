@@ -1,8 +1,10 @@
 import { useIsFocused } from 'expo-router';
+import { useSQLiteContext } from 'expo-sqlite';
 import { useEffect, useEffectEvent, useState } from 'react';
 import { Alert, AppState, Animated, Easing, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { fetchStatus, syncNow } from '@/lib/api';
+import { backupIfDue } from '@/lib/backup';
 import { Icon, ICONS, useTheme } from '@/lib/ui';
 
 // Shared by every screen's button, so switching tabs keeps "Synced N min ago".
@@ -28,6 +30,7 @@ const ago = (ms: number, now: number) => {
  */
 export function SyncButton({ onSynced }: { onSynced: () => Promise<unknown> | void }) {
   const t = useTheme();
+  const db = useSQLiteContext();
   const [busy, setBusy] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   const [synced, setSynced] = useState(lastSyncedAt);
@@ -64,6 +67,7 @@ export function SyncButton({ onSynced }: { onSynced: () => Promise<unknown> | vo
       lastSyncedAt = Date.now();
       setSynced(lastSyncedAt);
       setNow(lastSyncedAt);
+      backupIfDue(db); // once a day, in the background
     } catch (e) {
       if (!silent) Alert.alert("Couldn't sync", e instanceof Error ? e.message : String(e));
     } finally {

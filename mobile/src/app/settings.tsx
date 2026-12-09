@@ -4,6 +4,7 @@ import { useCallback, useState } from 'react';
 import { Alert, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { BackupCard } from '@/components/BackupCard';
 import { Button, Segmented } from '@/components/Button';
 import { fetchStatus, fmtTime, type ServerStatus } from '@/lib/api';
 import { getSettings, saveSettings, type Settings } from '@/lib/db';
@@ -113,6 +114,11 @@ export default function SettingsScreen() {
                 ? "Gemini Flash is more accurate but has a small free daily limit (about 20 requests). When it's used up, FitTrack switches to Flash-Lite automatically until it resets."
                 : 'Gemini Flash-Lite has a much bigger free daily limit (about 500 requests) but is less accurate, especially for food photos.'}
             </Text>
+            {status && status !== 'error' && status.aiUsage ? (
+              <Text style={{ color: t.muted, fontSize: 12, marginTop: 6 }}>
+                Today: Flash {status.aiUsage.models.flash?.calls ?? 0} of {status.flashDailyLimit ?? 20} · Flash-Lite {status.aiUsage.models['flash-lite']?.calls ?? 0}
+              </Text>
+            ) : null}
             {status && status !== 'error' && status.flashExhaustedUntil && s.aiModel === 'flash' ? (
               <Text style={{ color: t.warn, fontSize: 12, marginTop: 6 }}>
                 Flash is used up for today. Using Flash-Lite until {fmtTime(status.flashExhaustedUntil)}.
@@ -120,6 +126,8 @@ export default function SettingsScreen() {
             ) : null}
           </Card>
         ) : null}
+
+        <BackupCard onRestored={() => getSettings(db).then(setS)} />
 
         <Card title="Connections" icon={ICONS.sync} tint={t.accent}>
           {status === 'error' ? (

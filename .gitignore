@@ -9,3 +9,6 @@ node_modules/
 # OS / editor
 .DS_Store
 *.log
+
+# Backups of your data and server logs: personal, never commit
+server/data/

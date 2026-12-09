@@ -2,6 +2,8 @@
 // "flash" tries Gemini Flash first and drops to Flash-Lite once Flash's daily free quota is used up.
 import { GoogleGenAI } from '@google/genai';
 
+import { countAiCall, log } from './log.js';
+
 export type ModelPref = 'flash' | 'flash-lite';
 export const MODEL_IDS: Record<ModelPref, string> = {
   flash: 'gemini-3.8-flash',
@@ -152,11 +154,17 @@ export async function structuredCall(opts: {
     let text: string | null;
     const left = TOTAL_BUDGET_MS - (Date.now() - start);
     const timeoutMs = model === 'flash' && order.length > 1 ? Math.min(FLASH_TIMEOUT_MS[opts.effort], left) : left;
+    const t0 = Date.now();
     try {
       text = await withDeadline(timeoutMs, (signal) =>
         generate({ model: MODEL_IDS[model], system: opts.system, input: opts.input, schema: opts.schema, effort: opts.effort, timeoutMs, signal }),
       );
+      countAiCall(model, true);
+      log('ai', { model, effort: opts.effort, ms: Date.now() - t0, outcome: text ? 'ok' : 'empty' });
     } catch (e) {
+      const outcome = isTimeout(e) ? 'timeout' : isBusy(e) ? 'busy' : isQuota(e) ? (isDaily(e) ? 'quota-daily' : 'quota-minute') : 'error';
+      countAiCall(model, false);
+      log('ai', { model, effort: opts.effort, ms: Date.now() - t0, outcome });
       if (isTimeout(e) || isBusy(e)) {
         if (model === 'flash' && order.length > 1) {
           reason = 'slow';

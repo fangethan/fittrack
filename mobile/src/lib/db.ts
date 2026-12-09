@@ -413,12 +413,12 @@ export async function syncAchievements(db: SQLiteDatabase, found: Achievement[],
 
 // ---------- Settings & key-value ----------
 
-async function getKV<T>(db: SQLiteDatabase, key: string): Promise<T | null> {
+export async function getKV<T>(db: SQLiteDatabase, key: string): Promise<T | null> {
   const row = await db.getFirstAsync<{ value: string }>('SELECT value FROM settings WHERE key = ?', key);
   return row ? (JSON.parse(row.value) as T) : null;
 }
 
-async function setKV(db: SQLiteDatabase, key: string, value: unknown) {
+export async function setKV(db: SQLiteDatabase, key: string, value: unknown) {
   await db.runAsync(
     'INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value',
     key,
