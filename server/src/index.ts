@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 
 import { serve } from '@hono/node-server';
 import { Hono, type Context, type MiddlewareHandler } from 'hono';
@@ -350,7 +350,26 @@ const port = Number(process.env.PORT ?? 8787);
 // Only this Mac by default: Tailscale Serve forwards the phone's requests here. HOST=0.0.0.0 opens it to the local
 // network instead (for reaching it over home Wi-Fi), which also exposes it on any other network the Mac joins.
 const hostname = process.env.HOST || '127.0.0.1';
+/**
+ * The phone can only reach the server while the Mac is awake, and macOS sleeps after a minute or two idle. On a Mac,
+ * hold a "don't sleep while on power" assertion for as long as this process runs (caffeinate -s -w <pid> exits with it).
+ * Nothing in System Settings changes. KEEP_AWAKE=0 turns it off.
+ */
+function keepAwake() {
+  if (process.platform !== 'darwin' || process.env.KEEP_AWAKE === '0') return false;
+  try {
+    const child = spawn('caffeinate', ['-s', '-w', String(process.pid)], { stdio: 'ignore', detached: true });
+    child.on('error', () => log('warn', { kind: 'keep-awake', message: 'caffeinate failed to start' }));
+    child.unref();
+    return true;
+  } catch {
+    return false;
+  }
+}
+const awake = keepAwake();
+
 serve({ fetch: app.fetch, port, hostname }, (info) => {
   console.log(`fittrack server ${VERSION} listening on http://${hostname}:${info.port} (ai: ${aiEnabled()}, hevy: ${!!hevy}, garmin: ${!!garmin})`);
-  log('start', { version: VERSION, port: info.port });
+  log('start', { version: VERSION, port: info.port, keepAwake: awake });
+  if (awake) console.log('keeping this Mac awake while the server runs and the Mac is on power (KEEP_AWAKE=0 to turn off)');
 });

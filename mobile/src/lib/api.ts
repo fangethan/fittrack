@@ -13,11 +13,31 @@ const APP_TOKEN = process.env.EXPO_PUBLIC_APP_TOKEN ?? '';
 const tzOffset = () => new Date().getTimezoneOffset();
 
 /** Shown when the phone can't reach the server, e.g. away from home Wi-Fi without Tailscale. */
-export const OFFLINE_MESSAGE = "Can't reach your FitTrack server. Check that your Mac is on and Tailscale is connected on this phone.";
+export const OFFLINE_MESSAGE = "Can't reach your FitTrack server. Check that your Mac is on, awake and plugged in, and that Tailscale is connected on this phone.";
 
 /** Ordinary requests give up after this long; AI requests get longer (the server allows itself about a minute). */
 const TIMEOUT_MS = 15_000;
-const AI_TIMEOUT_MS = 90_000;
+const AI_TIMEOUT_MS = 60_000; // the server gives up after 55 s, so the phone never needs longer
+
+/** How long the quick "is the server there?" check waits. Over Tailscale a healthy answer takes well under a second. */
+const REACH_TIMEOUT_MS = 5_000;
+
+/**
+ * Before a long AI request, check in a few seconds that the server answers at all. Without this, a sleeping Mac or a
+ * disconnected Tailscale left the phone waiting the full 90 s AI timeout before saying it couldn't connect.
+ */
+async function ensureReachable() {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), REACH_TIMEOUT_MS);
+  try {
+    const res = await fetch(`${API_URL}/health`, { signal: controller.signal });
+    if (!res.ok) throw new Error('unhealthy');
+  } catch {
+    throw new Error(OFFLINE_MESSAGE);
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 async function call<T>(path: string, init?: { method?: string; body?: unknown; timeoutMs?: number }): Promise<T> {
   const controller = new AbortController();
@@ -69,11 +89,15 @@ export function aiNote(ai: AiInfo | undefined): string | null {
 
 export type MealAnalysis = { label: string; items: MealItem[]; notes: string; ai?: AiInfo };
 
-export const analyzeMealPhoto = (imageBase64: string, hint: string | undefined, savedFoods: SavedFood[], model: AiModel) =>
-  call<MealAnalysis>('/v1/meals/analyze', { method: 'POST', body: { imageBase64, mediaType: 'image/jpeg', hint, savedFoods, model }, timeoutMs: AI_TIMEOUT_MS });
+export const analyzeMealPhoto = async (imageBase64: string, hint: string | undefined, savedFoods: SavedFood[], model: AiModel) => {
+  await ensureReachable();
+  return call<MealAnalysis>('/v1/meals/analyze', { method: 'POST', body: { imageBase64, mediaType: 'image/jpeg', hint, savedFoods, model }, timeoutMs: AI_TIMEOUT_MS });
+};
 
-export const estimateMealText = (text: string, savedFoods: SavedFood[], model: AiModel) =>
-  call<MealAnalysis>('/v1/meals/estimate-text', { method: 'POST', body: { text, savedFoods, model }, timeoutMs: AI_TIMEOUT_MS });
+export const estimateMealText = async (text: string, savedFoods: SavedFood[], model: AiModel) => {
+  await ensureReachable();
+  return call<MealAnalysis>('/v1/meals/estimate-text', { method: 'POST', body: { text, savedFoods, model }, timeoutMs: AI_TIMEOUT_MS });
+};
 
 export const fetchTrainingSummary = (weeks = 8) => call<TrainingSummary>(`/v1/training/summary?weeks=${weeks}&tzOffset=${tzOffset()}`);
 /** Gym stats from workouts imported from a Hevy export (sent from the phone; nothing is stored on the server). */
@@ -99,8 +123,10 @@ export function fetchStatus(fresh = false) {
   return statusCache;
 }
 
-export const requestCoaching = (req: Omit<CoachRequest, 'tzOffset'>) =>
-  call<CoachReport>('/v1/coach', { method: 'POST', body: { ...req, tzOffset: tzOffset() }, timeoutMs: AI_TIMEOUT_MS });
+export const requestCoaching = async (req: Omit<CoachRequest, 'tzOffset'>) => {
+  await ensureReachable();
+  return call<CoachReport>('/v1/coach', { method: 'POST', body: { ...req, tzOffset: tzOffset() }, timeoutMs: AI_TIMEOUT_MS });
+};
 
 /** Asks the server to drop its cached Garmin data, so the next loads fetch fresh numbers. */
 export const syncNow = () => call<{ garmin: boolean; cleared: boolean; syncedAt: number }>('/v1/sync', { method: 'POST' });

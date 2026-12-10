@@ -103,7 +103,7 @@ assert(err instanceof QuotaError && /busy/.test((err as Error).message), 'Flash-
     new Promise<null>((r) => setTimeout(() => r(null), 20_000)),
   ]);
   const took = Date.now() - t0;
-  assert(limits.low === 15_000 && limits.medium === 25_000 && limits.high === 35_000, 'Flash limits: 15 s typed, 25 s photo, 35 s coaching');
+  assert(limits.low === 15_000 && limits.medium === 20_000 && limits.high === 35_000, 'Flash limits: 15 s typed, 20 s photo, 35 s coaching');
   assert(res !== null && (res as { model: string }).model === 'flash-lite' && took >= 14_500 && took < 17_000, `hung Flash is cut off at 15 s and Flash-Lite answers (took ${Math.round(took / 1000)} s)`);
 }
 
@@ -174,4 +174,43 @@ assert(err instanceof QuotaError && /busy/.test(err.message), 'Flash-Lite busy a
 seq({});
 await call('flash');
 assert(calls.join() === LITE, '...and Flash is skipped until its quota resets');
+setGenerator(null); resetQuotaState();
+
+// ---- Photos race Flash and Flash-Lite ----
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+function timed(script: Record<string, { ms: number; result: 'ok' | 'busy' }>) {
+  calls = [];
+  const started: Record<string, number> = {};
+  const aborted: string[] = [];
+  const t0 = Date.now();
+  setGenerator(async (r: GenerateRequest) => {
+    calls.push(r.model);
+    started[r.model] ??= Date.now() - t0;
+    const b = script[r.model];
+    await sleep(b.ms);
+    if (r.signal?.aborted) aborted.push(r.model);
+    if (b.result === 'busy') throw Object.assign(new Error('503 high demand'), { status: 503 });
+    return JSON.stringify({ answer: r.model });
+  });
+  return { started, aborted, t0 };
+}
+const photoCall = () => structuredCall({ system: 's', input: [{ type: 'text', text: 'hi' }], schema: {}, effort: 'medium', prefer: 'flash', hedge: true });
+
+resetQuotaState();
+let h = timed({ [FLASH]: { ms: 120, result: 'busy' }, [LITE]: { ms: 60, result: 'ok' } });
+r = await photoCall();
+let took = Date.now() - h.t0;
+assert(r.model === 'flash-lite' && r.fellBack && h.started[LITE] < 20, 'photo: Flash-Lite starts together with Flash, not after it');
+assert(took < 170, `photo: a failing Flash costs only its own time, the backup is ready (${took} ms, sequential would be ~180)`);
+
+resetQuotaState();
+h = timed({ [FLASH]: { ms: 40, result: 'ok' }, [LITE]: { ms: 120, result: 'ok' } });
+r = await photoCall();
+await sleep(150);
+assert(r.model === 'flash' && !r.fellBack && h.aborted.includes(LITE), 'photo: Flash answers first, so the Flash-Lite backup is cancelled');
+
+resetQuotaState();
+timed({ [FLASH]: { ms: 10, result: 'ok' }, [LITE]: { ms: 10, result: 'ok' } });
+await call('flash');
+assert(calls.join() === FLASH, 'typed meals are not raced: only Flash is called');
 setGenerator(null); resetQuotaState();

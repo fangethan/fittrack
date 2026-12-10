@@ -92,15 +92,16 @@ export const TOTAL_BUDGET_MS = 55_000;
  * How long Flash gets before Flash-Lite takes over (Flash's free tier can be overloaded at busy times).
  * Typed meals are quick when Flash is healthy; photos and coaching (more thinking) get longer.
  */
-export const FLASH_TIMEOUT_MS: Record<Effort, number> = { low: 15_000, medium: 25_000, high: 35_000 };
+export const FLASH_TIMEOUT_MS: Record<Effort, number> = { low: 15_000, medium: 20_000, high: 35_000 };
 const isTimeout = (e: unknown) => e instanceof Error && (/timeout|abort/i.test(e.name) || /timed? ?out|aborted/i.test(e.message));
 
 class DeadlineError extends Error {
   name = 'TimeoutError';
 }
 /** Run a model call with a hard deadline: the call is cancelled and the promise rejects when time is up. */
-async function withDeadline<T>(ms: number, run: (signal: AbortSignal) => Promise<T>): Promise<T> {
+async function withDeadline<T>(ms: number, run: (signal: AbortSignal) => Promise<T>, outer?: AbortSignal): Promise<T> {
   const ac = new AbortController();
+  outer?.addEventListener('abort', () => ac.abort(), { once: true });
   let timer: ReturnType<typeof setTimeout> | undefined;
   const deadline = new Promise<never>((_, reject) => {
     timer = setTimeout(() => {
@@ -147,6 +148,11 @@ export async function structuredCall(opts: {
   schema: Record<string, unknown>;
   effort: Effort;
   prefer: ModelPref;
+  /**
+   * Start Flash-Lite at the same time as Flash, so if Flash is slow its answer is already waiting instead of starting
+   * from zero. Costs one extra Flash-Lite call per request (its free limit is large); used for photos, where waiting hurts.
+   */
+  hedge?: boolean;
 }): Promise<AiResult> {
   const start = Date.now();
   const flashOut = opts.prefer === 'flash' && Date.now() < flashOutUntil;
@@ -157,6 +163,13 @@ export async function structuredCall(opts: {
     opts.prefer !== 'flash' || flashOut ? ['flash-lite'] : flashBusy ? ['flash-lite', 'flash'] : ['flash', 'flash-lite'];
   let reason: FallbackReason = flashOut ? 'quota' : flashBusy ? 'slow' : null;
   let retried = false;
+  let early: { promise: Promise<string | null>; t0: number; ac: AbortController } | null = null;
+  const call = (model: ModelPref, timeoutMs: number, outer?: AbortSignal) =>
+    withDeadline(
+      timeoutMs,
+      (signal) => generate({ model: MODEL_IDS[model], system: opts.system, input: opts.input, schema: opts.schema, effort: opts.effort, timeoutMs, signal }),
+      outer,
+    );
   for (let i = 0; i < order.length; i++) {
     const model = order[i];
     const isLast = i === order.length - 1;
@@ -164,11 +177,20 @@ export async function structuredCall(opts: {
     const left = TOTAL_BUDGET_MS - (Date.now() - start);
     if (left < 2_000) throw new QuotaError('The AI took too long to answer. Try again in a moment.', null);
     const timeoutMs = !isLast ? Math.min(FLASH_TIMEOUT_MS[opts.effort], left) : left;
-    const t0 = Date.now();
+    let t0 = Date.now();
+    if (opts.hedge && model === 'flash' && order[i + 1] === 'flash-lite' && !early) {
+      const ac = new AbortController();
+      const promise = call('flash-lite', left, ac.signal);
+      promise.catch(() => {}); // looked at only if Flash doesn't answer
+      early = { promise, t0, ac };
+    }
     try {
-      text = await withDeadline(timeoutMs, (signal) =>
-        generate({ model: MODEL_IDS[model], system: opts.system, input: opts.input, schema: opts.schema, effort: opts.effort, timeoutMs, signal }),
-      );
+      if (model === 'flash-lite' && early) {
+        t0 = early.t0;
+        const p = early.promise;
+        early = null;
+        text = await p;
+      } else text = await call(model, timeoutMs);
       countAiCall(model, true);
       log('ai', { model, effort: opts.effort, ms: Date.now() - t0, outcome: text ? 'ok' : 'empty' });
     } catch (e) {
@@ -212,6 +234,13 @@ export async function structuredCall(opts: {
       );
     }
     if (model === 'flash') flashBusyUntil = 0; // Flash answered: back to trying it first
+    if (early) {
+      // Flash answered first: drop the Flash-Lite backup (Google still counts the request).
+      early.ac.abort();
+      countAiCall('flash-lite', false);
+      log('ai', { model: 'flash-lite', effort: opts.effort, ms: Date.now() - early.t0, outcome: 'cancelled' });
+      early = null;
+    }
     if (!text) throw new RefusedError('The AI returned no answer for this (it may have been blocked). Try again or enter it manually.');
     const fellBack = opts.prefer === 'flash' && model !== 'flash';
     return { data: JSON.parse(text), model, fellBack, fallbackReason: fellBack ? reason : null, flashBackAt: flashExhaustedUntil() };

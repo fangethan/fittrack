@@ -199,7 +199,9 @@ const aiInfo = ({ model, fellBack, fallbackReason, flashBackAt }: AiResult): AiI
  */
 async function estimate(system: string, input: Part[], userText: string, savedFoods: SavedFood[], effort: 'low' | 'medium', prefer: ModelPref, country: string | null): Promise<MealResult> {
   const start = Date.now();
-  const first = await structuredCall({ system, schema: analysisSchema, effort, prefer, input: [...input, { type: 'text', text: userText }] });
+  // Photos: Flash and Flash-Lite race, so a slow Flash never makes you wait 20 s and then start over.
+  const isPhoto = input.some((p) => p.type === 'image');
+  const first = await structuredCall({ system, schema: analysisSchema, effort, prefer, hedge: isPhoto, input: [...input, { type: 'text', text: userText }] });
   const draft = ModelAnalysis.parse(first.data);
   const ai = aiInfo(first);
   const estimateOnly = (): MealResult => ({ ...finalize({ ...draft, items: draft.items.map((i) => ({ ...i, label_code: null })) }, savedFoods, []), ai });

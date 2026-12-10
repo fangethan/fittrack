@@ -227,6 +227,17 @@ export default function Dashboard() {
               : ''}
             {`Burned keeps rising through the day${data.burnSource ? ` (from ${data.burnSource})` : ''}, so the balance settles by evening.`}
           </Note>
+          {!data.goalsSet ? (
+            <Pressable onPress={() => router.push('/goals')} style={({ pressed }) => [styles.goalPrompt, { backgroundColor: `${t.accent}1F`, opacity: pressed ? 0.7 : 1 }]}>
+              <View style={{ flex: 1 }}>
+                <Text style={{ color: t.text, fontWeight: '600' }}>Using the default goal</Text>
+                <Text style={{ color: t.muted, fontSize: 12, marginTop: 2, lineHeight: 17 }}>
+                  Lose fat with a 500 kcal daily deficit. Set your own goal, target weight and protein.
+                </Text>
+              </View>
+              <Icon name={ICONS.chevron} size={14} color={t.accent} />
+            </Pressable>
+          ) : null}
         </Card>
 
         <View style={styles.actions}>
@@ -366,6 +377,7 @@ export default function Dashboard() {
 }
 
 const styles = StyleSheet.create({
+  goalPrompt: { flexDirection: 'row', alignItems: 'center', gap: 10, borderRadius: 14, padding: 12, marginTop: 12 },
   hero: { flexDirection: 'row', alignItems: 'center', gap: 18 },
   ringValue: { fontSize: 30, fontWeight: '800', fontVariant: ['tabular-nums'], letterSpacing: -0.8 },
   ringLabel: { fontSize: 12, marginTop: 1 },

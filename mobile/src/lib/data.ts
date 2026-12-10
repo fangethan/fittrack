@@ -3,7 +3,7 @@ import type { SQLiteDatabase } from 'expo-sqlite';
 import { fetchDay, fetchGarminDaily, fetchGarminWeights, fetchStatus, fetchWellness } from './api';
 import type { Wellness } from './coach-types';
 import { buildDay, type DayEntry } from './day';
-import { getSettings, gymWorkoutsSince, mealsBetween, type Meal, type Settings } from './db';
+import { getKV, getSettings, gymWorkoutsSince, mealsBetween, type Meal, type Settings } from './db';
 import { adaptiveTdee, addDays, dayKey, startOfDay, weightTrendKgPerDay, type AdaptiveTdee, type DayEnergy, type WeightPoint } from './energy';
 import { health } from './health';
 
@@ -28,6 +28,8 @@ async function loadWeights(from: Date, to: Date, healthOk: boolean, garmin: bool
 
 export type EnergyData = {
   settings: Settings;
+  /** False until the user saves goals: the target then uses the default goal (lose fat, 500 kcal a day). */
+  goalsSet: boolean;
   /** Completed days, oldest first (today excluded). */
   days: DayData[];
   today: { intake: number; protein_g: number; burned: number | null; meals: Meal[] };
@@ -93,11 +95,12 @@ export async function loadEnergyData(db: SQLiteDatabase, historyDays = 21): Prom
   const tomorrow = addDays(today, 1);
   const from = addDays(today, -historyDays);
 
-  const [meals, settings, healthOk, rawStatus] = await Promise.all([
+  const [meals, settings, healthOk, rawStatus, savedSettings] = await Promise.all([
     mealsBetween(db, from, tomorrow),
     getSettings(db),
     health.isAvailable().catch(() => false),
     fetchStatus().catch(() => null),
+    getKV(db, 'settings'),
   ]);
   const offline = rawStatus === null;
   const status = rawStatus ?? { hevy: false, garmin: false, ai: false };
@@ -140,6 +143,7 @@ export async function loadEnergyData(db: SQLiteDatabase, historyDays = 21): Prom
 
   return {
     settings,
+    goalsSet: savedSettings !== null,
     days,
     today: {
       intake: intake.get(todayKey)?.kcal ?? 0,
