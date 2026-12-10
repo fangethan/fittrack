@@ -6,13 +6,16 @@ import { useState } from 'react';
 import { ActivityIndicator, Alert, Image, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { BarcodeScanner } from '@/components/BarcodeScanner';
 import { Button, Segmented } from '@/components/Button';
 import { FoodPicker } from '@/components/FoodPicker';
 import { MealEditor } from '@/components/MealEditor';
 import { aiNote, analyzeMealPhoto, estimateMealText, type AiInfo } from '@/lib/api';
+import { LookupError } from '@/lib/barcode';
+import { foodFromBarcode } from '@/lib/barcodeFoods';
 import { addMeal, blankItem, foodToItem, getSettings, listFoods, type MealItem } from '@/lib/db';
 import { dayKey } from '@/lib/energy';
-import { Card, ScreenHeader, TAB_BAR_CLEARANCE, useTheme } from '@/lib/ui';
+import { Card, type IconName, ScreenHeader, TAB_BAR_CLEARANCE, useTheme } from '@/lib/ui';
 
 type Mode = 'photo' | 'describe' | 'foods' | 'manual';
 type Draft = { label: string; items: MealItem[]; notes?: string; ai?: AiInfo; key: number };
@@ -28,6 +31,8 @@ function pastDate(param: string | undefined): Date | null {
 /** A fresh key so the meal editor resets for each new estimate. */
 const draftKey = () => Date.now();
 
+const BARCODE_ICON: IconName = { sf: 'barcode.viewfinder', md: 'barcode_scanner' };
+
 export default function LogMeal() {
   const db = useSQLiteContext();
   const t = useTheme();
@@ -40,6 +45,7 @@ export default function LogMeal() {
   const [busy, setBusy] = useState(false);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [picker, setPicker] = useState(false);
+  const [scanning, setScanning] = useState(false);
 
   const reset = () => {
     setPhoto(null);
@@ -65,6 +71,32 @@ export default function LogMeal() {
     const opts: ImagePicker.ImagePickerOptions = { mediaTypes: ['images'], quality: 1 };
     const res = source === 'camera' ? await ImagePicker.launchCameraAsync(opts) : await ImagePicker.launchImageLibraryAsync(opts);
     if (!res.canceled) setPhoto(res.assets[0].uri);
+  };
+
+  /** A barcode was scanned: log one pack from its label (saved to My foods), or offer the other ways in. */
+  const onScanned = async (code: string) => {
+    setScanning(false);
+    setBusy(true);
+    try {
+      const food = await foodFromBarcode(db, code);
+      if (food) {
+        setDraft({ label: '', items: [foodToItem(food, 1)], key: draftKey() });
+        return;
+      }
+      Alert.alert('Product not found', `Barcode ${code} isn't in Open Food Facts, or its label data looks wrong. Take a photo or describe it instead.`, [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Describe', onPress: () => switchMode('describe') },
+        { text: 'Take photo', onPress: () => pick('camera') },
+      ]);
+    } catch (e) {
+      const msg = e instanceof LookupError ? e.message : 'Something went wrong looking up that barcode.';
+      Alert.alert('Lookup failed', msg, [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Try again', onPress: () => onScanned(code) },
+      ]);
+    } finally {
+      setBusy(false);
+    }
   };
 
   /** Photo didn't work: carry what the user typed over to Describe, so they can say what's in it instead. */
@@ -154,11 +186,22 @@ export default function LogMeal() {
 
           {!draft && mode === 'photo' ? (
             !photo ? (
-              <View style={styles.row}>
-                <Button title="Take photo" onPress={() => pick('camera')} />
-                <View style={{ width: 12 }} />
-                <Button title="Choose photo" onPress={() => pick('library')} variant="secondary" />
-              </View>
+              <>
+                <View style={styles.row}>
+                  <Button title="Take photo" onPress={() => pick('camera')} />
+                  <View style={{ width: 12 }} />
+                  <Button title="Choose photo" onPress={() => pick('library')} variant="secondary" />
+                </View>
+                <View style={styles.row}>
+                  <Button
+                    title={busy ? 'Looking up…' : 'Scan barcode'}
+                    icon={BARCODE_ICON}
+                    onPress={() => setScanning(true)}
+                    variant="secondary"
+                    disabled={busy}
+                  />
+                </View>
+              </>
             ) : (
               <>
                 <Image source={{ uri: photo }} style={styles.photo} />
@@ -221,6 +264,7 @@ export default function LogMeal() {
           ) : null}
         </ScrollView>
       </KeyboardAvoidingView>
+      <BarcodeScanner visible={scanning} onClose={() => setScanning(false)} onScanned={onScanned} />
       <FoodPicker
         visible={picker}
         onClose={() => setPicker(false)}

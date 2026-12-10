@@ -78,7 +78,9 @@ export function labelToItem(l: Label): MealItem {
   const pack = packGrams(l.quantity);
   const grams = pack ?? 100;
   const f = grams / 100;
-  const name = l.brand && !l.name.toLowerCase().includes(l.brand.toLowerCase()) ? `${l.brand} ${l.name}` : l.name;
+  // Skip the brand when the name already has it; brands are sometimes company names ("COCA-COLA SERVICES SA/NV").
+  const brandWord = l.brand.split(/\s+/)[0]?.toLowerCase() ?? '';
+  const name = l.brand && !l.name.toLowerCase().includes(brandWord) ? `${l.brand} ${l.name}` : l.name;
   return {
     name,
     portion: pack ? `1 pack (${pack} g)` : '100 g',

@@ -63,3 +63,5 @@ assert(err instanceof LookupError, 'server error (503) -> LookupError');
 err = null;
 try { await lookupBarcode('abc', () => res(200, yoghurt)); } catch (e) { err = e; }
 assert(err instanceof LookupError, 'invalid code -> LookupError, no request');
+const company = labelToItem({ ...(l as Label), brand: 'COCA-COLA SERVICES SA/NV', name: 'Coca-Cola Original' });
+assert(company.name === 'Coca-Cola Original', `company-style brand whose first word is in the name is dropped (${company.name})`);
