@@ -55,4 +55,4 @@ FitTrack stays on the free Personal Team: no Apple Developer Program, EAS paid p
 - Rotate `APP_TOKEN` if the app binary is ever shared, since it is readable from the bundle.
 
 ## Suggested order
-Done: CocoaPods, CI, backups, logging, health check, `launchd`. Next: 1. Turn on branch protection and secret scanning. 2. A free uptime monitor and crash reporting.
+Done: CocoaPods, CI, backups, logging, health check, `launchd`, branch protection (pull requests only, CI required, conversations resolved), secret scanning with push protection, CodeQL, Dependabot security alerts. Next, if wanted: a free uptime monitor and crash reporting.
