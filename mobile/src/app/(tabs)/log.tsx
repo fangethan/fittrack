@@ -75,7 +75,6 @@ export default function LogMeal() {
 
   /** A barcode was scanned: log one pack from its label (saved to My foods), or offer the other ways in. */
   const onScanned = async (code: string) => {
-    setScanning(false);
     setBusy(true);
     try {
       const food = await foodFromBarcode(db, code);

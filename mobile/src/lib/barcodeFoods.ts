@@ -1,7 +1,7 @@
 import type { SQLiteDatabase } from 'expo-sqlite';
 
-import { labelToItem, lookupBarcode } from './barcode';
-import { getKV, saveFood, setKV, type SavedFood } from './db';
+import { labelToItem, lookupBarcode, uniqueFoodName } from './barcode';
+import { addFood, getKV, setKV, type SavedFood } from './db';
 
 /** Settings key holding { [barcode]: savedFoodId }, so a product scanned before is instant and works offline. */
 const BARCODES_KEY = 'barcodes';
@@ -23,6 +23,7 @@ async function rememberBarcode(db: SQLiteDatabase, code: string, foodId: string)
 
 /**
  * Turns a scanned barcode into a saved food: the one from an earlier scan, or a new one from Open Food Facts.
+ * A product is only ever added, never written over an existing food.
  * Null when the product isn't found. Throws LookupError when the lookup itself fails (e.g. no internet).
  */
 export async function foodFromBarcode(db: SQLiteDatabase, code: string): Promise<SavedFood | null> {
@@ -30,7 +31,10 @@ export async function foodFromBarcode(db: SQLiteDatabase, code: string): Promise
   if (known) return known;
   const label = await lookupBarcode(code);
   if (!label) return null;
-  const id = await saveFood(db, labelToItem(label));
+  // Always a new food: a same-named one (saved by hand, or the same product in another size) is never overwritten.
+  const item = labelToItem(label);
+  const taken = (await db.getAllAsync<{ name: string }>('SELECT name FROM foods')).map((f) => f.name);
+  const id = await addFood(db, { ...item, name: uniqueFoodName(item.name, item.grams, taken) });
   await rememberBarcode(db, code, id);
   return savedFood(db, id);
 }

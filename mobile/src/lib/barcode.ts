@@ -12,6 +12,8 @@ export type Label = {
   protein_100g: number;
   carbs_100g: number;
   fat_100g: number;
+  /** Grams in one serving, when the label gives it. */
+  servingGrams?: number | null;
 };
 
 /** The lookup couldn't be done (no internet, Open Food Facts down, bad code), as opposed to "not in the database". */
@@ -20,17 +22,29 @@ export class LookupError extends Error {}
 const LOOKUP_TIMEOUT_MS = 8_000;
 // Open Food Facts asks API users to identify their app.
 const USER_AGENT = 'FitTrack/0.1 (personal calorie tracker)';
-const FIELDS = 'code,product_name,brands,quantity,nutriments';
+const FIELDS = 'code,product_name,brands,quantity,serving_quantity,nutriments';
 
 /** EAN-8, UPC-A, EAN-13 and GTIN-14 are all 8–14 digits. */
 export const isBarcode = (code: string) => /^\d{8,14}$/.test(code);
+
+/**
+ * The 13-digit form of an 8-digit UPC-E code, or null when the code isn't UPC-E.
+ * Open Food Facts mostly stores small packs under the expanded code, not the short one on the pack.
+ */
+export function expandUpcE(code: string): string | null {
+  if (!/^[01]\d{7}$/.test(code)) return null;
+  const [ns, a, b, c, d, e, f, check] = code;
+  const body =
+    f <= '2' ? `${a}${b}${f}0000${c}${d}${e}` : f === '3' ? `${a}${b}${c}00000${d}${e}` : f === '4' ? `${a}${b}${c}${d}00000${e}` : `${a}${b}${c}${d}${e}0000${f}`;
+  return `0${ns}${body}${check}`;
+}
 
 export const productUrl = (code: string) => `https://world.openfoodfacts.org/api/v2/product/${code}.json?fields=${FIELDS}`;
 
 const num = (v: unknown) =>
   typeof v === 'number' && Number.isFinite(v) ? v : typeof v === 'string' && v.trim() !== '' && Number.isFinite(Number(v)) ? Number(v) : null;
 
-type RawProduct = { code?: string; product_name?: string; brands?: string; quantity?: string; nutriments?: Record<string, unknown> };
+type RawProduct = { code?: string; product_name?: string; brands?: string; quantity?: string; serving_quantity?: unknown; nutriments?: Record<string, unknown> };
 
 /**
  * Label values from an Open Food Facts product response, or null when it's missing, incomplete or self-contradictory.
@@ -59,6 +73,10 @@ export function parseProduct(json: unknown): Label | null {
     protein_100g: protein,
     carbs_100g: carbs,
     fat_100g: fat,
+    servingGrams: (() => {
+      const g = num(product.serving_quantity);
+      return g !== null && g >= 1 && g <= 3000 ? g : null;
+    })(),
   };
 }
 
@@ -73,17 +91,19 @@ export function packGrams(quantity: string | null): number | null {
   return n >= 5 && n <= 3000 ? Math.round(n) : null;
 }
 
-/** One pack of the product as a meal item, or 100 g when the label has no pack size. */
+/**
+ * One serving of the product as a meal item: one pack when the pack is a single serve, one labelled serving for
+ * multi-serve packs (a jar, a tub), or 100 g when the label gives neither.
+ */
 export function labelToItem(l: Label): MealItem {
   const pack = packGrams(l.quantity);
-  const grams = pack ?? 100;
+  const serving = l.servingGrams ?? null;
+  const useServing = serving !== null && (pack === null || pack >= 2 * serving);
+  const grams = useServing ? serving : (pack ?? 100);
   const f = grams / 100;
-  // Skip the brand when the name already has it; brands are sometimes company names ("COCA-COLA SERVICES SA/NV").
-  const brandWord = l.brand.split(/\s+/)[0]?.toLowerCase() ?? '';
-  const name = l.brand && !l.name.toLowerCase().includes(brandWord) ? `${l.brand} ${l.name}` : l.name;
   return {
-    name,
-    portion: pack ? `1 pack (${pack} g)` : '100 g',
+    name: foodName(l),
+    portion: useServing ? `1 serving (${Math.round(serving)} g)` : pack ? `1 pack (${pack} g)` : '100 g',
     grams,
     calories: l.kcal_100g * f,
     protein_g: l.protein_100g * f,
@@ -92,19 +112,57 @@ export function labelToItem(l: Label): MealItem {
   };
 }
 
+/** "Brand Product", unless the name already has the brand (brands are sometimes company names, "COCA-COLA SERVICES SA/NV"). */
+function foodName(l: Label): string {
+  const brandWord = l.brand.split(/\s+/)[0]?.toLowerCase() ?? '';
+  const words = l.name.toLowerCase().split(/[^a-z0-9\u00c0-\u024f-]+/);
+  return l.brand && !words.includes(brandWord) ? `${l.brand} ${l.name}` : l.name;
+}
+
+/** A name not already in My foods: the same product in another size gets its amount added, e.g. "Yoghurt (900 g)". */
+export function uniqueFoodName(name: string, grams: number, taken: string[]): string {
+  const used = new Set(taken.map((t) => t.toLowerCase()));
+  if (!used.has(name.toLowerCase())) return name;
+  const sized = `${name} (${Math.round(grams)} g)`;
+  for (let i = 1; ; i++) {
+    const candidate = i === 1 ? sized : `${sized} ${i}`;
+    if (!used.has(candidate.toLowerCase())) return candidate;
+  }
+}
+
 /** Looks a barcode up. Null when the product isn't in Open Food Facts or its label data can't be trusted. */
 export async function lookupBarcode(code: string, fetcher: typeof fetch = fetch): Promise<Label | null> {
   if (!isBarcode(code)) throw new LookupError("That doesn't look like a food barcode.");
+  const found = await fetchProduct(code, fetcher);
+  if (found !== 'missing') return found;
+  const expanded = expandUpcE(code);
+  if (!expanded) return null;
+  const retry = await fetchProduct(expanded, fetcher);
+  return retry === 'missing' ? null : retry;
+}
+
+/** 'missing' when Open Food Facts doesn't have the code, null when it has it but the label can't be trusted. */
+async function fetchProduct(code: string, fetcher: typeof fetch): Promise<Label | null | 'missing'> {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), LOOKUP_TIMEOUT_MS);
+  let res: Response;
   try {
-    const res = await fetcher(productUrl(code), { headers: { 'User-Agent': USER_AGENT, Accept: 'application/json' }, signal: ctrl.signal });
-    if (res.status === 404) return null;
-    if (!res.ok) throw new LookupError(`Open Food Facts answered ${res.status}.`);
-    return parseProduct(await res.json());
-  } catch (e) {
-    if (e instanceof LookupError) throw e;
+    res = await fetcher(productUrl(code), { headers: { 'User-Agent': USER_AGENT, Accept: 'application/json' }, signal: ctrl.signal });
+  } catch {
+    clearTimeout(timer);
     throw new LookupError(ctrl.signal.aborted ? 'Open Food Facts took too long to answer.' : "Couldn't reach Open Food Facts. Check your internet connection.");
+  }
+  try {
+    if (res.status === 404) return 'missing';
+    if (!res.ok) throw new LookupError(`Open Food Facts answered ${res.status}. Try again in a minute.`);
+    let json: unknown;
+    try {
+      json = await res.json();
+    } catch {
+      throw new LookupError(ctrl.signal.aborted ? 'Open Food Facts took too long to answer.' : 'Open Food Facts sent an unexpected answer. Try again in a minute.');
+    }
+    if ((json as { status?: unknown } | null)?.status === 0) return 'missing';
+    return parseProduct(json);
   } finally {
     clearTimeout(timer);
   }

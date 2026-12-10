@@ -1,6 +1,6 @@
 import { CameraView, useCameraPermissions, type BarcodeScanningResult } from 'expo-camera';
 import { useEffect, useRef } from 'react';
-import { Linking, Modal, StyleSheet, Text, View } from 'react-native';
+import { Linking, Modal, Platform, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { isBarcode } from '@/lib/barcode';
@@ -11,12 +11,16 @@ import { Button } from './Button';
 /** Food barcodes only: EAN-13, EAN-8, UPC-A, UPC-E. */
 const BARCODE_TYPES = ['ean13', 'ean8', 'upc_a', 'upc_e'] as const;
 
-/** Full-screen camera that returns the first food barcode it sees, once per opening. */
+/**
+ * Full-screen camera that returns the first food barcode it sees, once per opening. It closes itself and reports the
+ * code only once it has finished closing, so the caller can show an alert (iOS drops alerts shown mid-dismissal).
+ */
 export function BarcodeScanner({ visible, onClose, onScanned }: { visible: boolean; onClose: () => void; onScanned: (code: string) => void }) {
   const t = useTheme();
   const [permission, requestPermission] = useCameraPermissions();
   // The camera reports the same code many times a second; only the first one counts.
   const done = useRef(false);
+  const pending = useRef<string | null>(null);
 
   useEffect(() => {
     if (visible) done.current = false;
@@ -26,11 +30,19 @@ export function BarcodeScanner({ visible, onClose, onScanned }: { visible: boole
     const code = data.trim();
     if (done.current || !isBarcode(code)) return;
     done.current = true;
-    onScanned(code);
+    onClose();
+    if (Platform.OS === 'ios') pending.current = code; // reported from onDismiss
+    else onScanned(code);
+  };
+
+  const dismissed = () => {
+    const code = pending.current;
+    pending.current = null;
+    if (code) onScanned(code);
   };
 
   return (
-    <Modal visible={visible} animationType="slide" presentationStyle="fullScreen" onRequestClose={onClose}>
+    <Modal visible={visible} animationType="slide" presentationStyle="fullScreen" onRequestClose={onClose} onDismiss={dismissed}>
       <View style={[styles.fill, { backgroundColor: '#000' }]}>
         {/* Mounted only while open: only one camera preview can run at a time. */}
         {visible && permission?.granted ? (
