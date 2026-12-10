@@ -284,7 +284,15 @@ export async function listFoods(db: SQLiteDatabase): Promise<SavedFood[]> {
 /** Saves an item as a reusable food. Re-saving the same name updates it instead of duplicating. */
 export async function saveFood(db: SQLiteDatabase, item: MealItem): Promise<string> {
   const existing = await db.getFirstAsync<{ id: string }>('SELECT id FROM foods WHERE name = ? COLLATE NOCASE', item.name.trim());
-  const id = existing?.id ?? newId();
+  return writeFood(db, existing?.id ?? newId(), item);
+}
+
+/** Saves an item as a new food, never replacing one (the caller picks a name that isn't taken). */
+export async function addFood(db: SQLiteDatabase, item: MealItem): Promise<string> {
+  return writeFood(db, newId(), item);
+}
+
+async function writeFood(db: SQLiteDatabase, id: string, item: MealItem): Promise<string> {
   await db.runAsync(
     `INSERT INTO foods (id, name, serving, grams, calories, protein_g, carbs_g, fat_g, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(id) DO UPDATE SET name = excluded.name, serving = excluded.serving, grams = excluded.grams,

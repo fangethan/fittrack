@@ -42,7 +42,7 @@
         "expo-image-picker",
         {
           "photosPermission": "Pick meal photos so FitTrack can estimate calories.",
-          "cameraPermission": "Take photos of meals so FitTrack can estimate calories."
+          "cameraPermission": "Take photos of meals and scan food barcodes so FitTrack can log calories."
         }
       ],
       [
@@ -61,6 +61,15 @@
             "targetSdkVersion": 36,
             "minSdkVersion": 26
           }
+        }
+      ],
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Take photos of meals and scan food barcodes so FitTrack can log calories.",
+          "microphonePermission": "FitTrack doesn't record audio.",
+          "recordAudioAndroid": false,
+          "barcodeScannerEnabled": true
         }
       ]
     ],

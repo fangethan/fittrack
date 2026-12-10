@@ -106,6 +106,18 @@ The server runs on your Mac, so the phone needs a private route to it:
 3. **Settings → Connections** should show ✓ for Garmin and Hevy.
 4. Weigh yourself a few times a week and log food daily. Real maintenance kicks in after about 10 logged days, and the coach gets more specific as data builds up.
 
+## How changes land
+
+`main` is protected: nothing is pushed to it directly, not even by the owner.
+
+1. Work happens on a branch named for the change, e.g. `feature/barcode-scanning` or `fix/photo-timeout`.
+2. Push the branch and open a pull request. The template has the checklist.
+3. Checks that must pass before merging:
+   - **CI** (`server`: typecheck and tests; `mobile`: typecheck and lint). Required by branch protection.
+   - **Review:** Claude reviews the diff for security problems and code quality and posts its findings on the pull request. Findings are fixed on the branch, and every review conversation must be resolved before merging (also enforced).
+   - **GitHub security:** secret scanning with push protection, CodeQL code scanning and Dependabot security alerts run on their own.
+4. Merge on GitHub (squash), then delete the branch.
+
 ## How the numbers work
 
 - **Calories burned** come from Garmin's daily summary (resting + active) when `GARMIN_API_KEY` is set, otherwise from Apple Health / Health Connect.
@@ -125,6 +137,6 @@ The server runs on your Mac, so the phone needs a private route to it:
 
 ## Ideas for later
 
-- Barcode scanning for packaged food, and re-logging a meal with one tap
+- Re-logging a meal with one tap; a serving-size option for big packs (a scanned jar defaults to the whole jar)
 - Effort (RPE) from Hevy, and CSS test tracking for swimmers
 - Weekly coaching sent as a notification
