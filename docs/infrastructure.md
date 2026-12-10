@@ -7,7 +7,7 @@ A review of how FitTrack is built, shipped and run today (December 2026), with r
 | Piece | Today | Risk |
 |---|---|---|
 | Data | All meals, weights and settings live in SQLite on the iPhone. The server keeps nothing. | **High.** Lose or reset the phone, or delete the app, and all history is gone. No backup. |
-| Server | Hono on the MacBook, started by hand in a terminal (`npm run dev`, which is `tsx watch`). | Medium. Down whenever the Mac sleeps, restarts or the terminal closes. |
+| Server | Hono on the MacBook, started by hand in a terminal (`npm run dev`, which is `tsx watch`). Now a `launchd` service (see 4). | Medium. Down whenever the Mac sleeps, restarts or the terminal closes. |
 | Remote access | Tailscale Serve (HTTPS) to 127.0.0.1:8787. Bearer token on `/v1/*`. | Low. Good setup: nothing exposed to the internet. |
 | Secrets | `server/.env` (git-ignored, chmod 600) and `mobile/.env.local`. | Low. Note `EXPO_PUBLIC_APP_TOKEN` is bundled into the app binary, which is fine while the server is only reachable over Tailscale. |
 | iPhone build | `expo run:ios --configuration Release` from Xcode with a free Personal Team. | Medium. The app stops opening every 7 days until rebuilt with the phone plugged in. |
@@ -34,14 +34,12 @@ Next steps, in order:
 - Turn on Dependabot (security updates only, to avoid Expo version churn) and GitHub secret scanning with push protection, which is free on public repos and guards against committing `.env` by mistake.
 - Add `npx expo-doctor` to the mobile job once it runs clean.
 
-### 3. Fix the 7-day app expiry (CD for the app)
-Choose one:
-- **Apple Developer Program ($99/year) + EAS Build and EAS Update.** Builds run in the cloud and install via TestFlight (90-day builds). JS-only changes, which is most of them, ship over the air with `eas update` with no cable or Xcode. This is the real fix.
-- **Free:** stay on the Personal Team, but upgrade CocoaPods (`brew install cocoapods` or `gem install cocoapods`) and keep a one-line rebuild script. Still a weekly cable rebuild.
+### 3. The 7-day app expiry (decided: stay free)
+FitTrack stays on the free Personal Team: no Apple Developer Program, EAS paid plans or other paid services. The cost is a cable reinstall every 7 days (`npx expo run:ios --device --configuration Release` from `mobile/`). Server-only changes need no reinstall. CocoaPods is upgraded (done).
 
-### 4. Keep the server running without a terminal
-- Run it with a `launchd` agent (`~/Library/LaunchAgents/com.fittrack.server.plist`) using `npm start` (no watch), `KeepAlive` and `RunAtLoad`. It then starts at login and restarts on crash.
-- Stop the Mac sleeping on power (`pmset -c sleep 0`), or accept downtime while the lid is closed.
+### 4. Keep the server running without a terminal (done)
+- `server/scripts/service.sh install` sets up a `launchd` agent (`com.fittrack.server`) that runs `npm start` with `RunAtLoad` and `KeepAlive`: it starts at login and restarts within about 10 s of a crash. Console output goes to `server/data/service.log`.
+- While it runs, the server holds `caffeinate -s` so the Mac doesn't sleep on power, without changing system settings. On battery or with the lid closed macOS may still sleep.
 - `GET /health` (no token) reports `ok`, the git commit running and uptime. (Done.)
 - Later, if the Mac being off is a pain: move the server to a small always-on box (a Raspberry Pi at home on Tailscale, or Fly.io with Tailscale). The server is stateless apart from backups, so this is a small move.
 
@@ -57,4 +55,4 @@ Choose one:
 - Rotate `APP_TOKEN` if the app binary is ever shared, since it is readable from the bundle.
 
 ## Suggested order
-1. Upgrade CocoaPods (unblocks rebuilds; the app needs one to get backups and the new UI). 2. Push CI and turn on branch protection and secret scanning. 3. `launchd`. 4. Crash reporting and an uptime monitor. 5. Decide on the Apple Developer Program and EAS.
+Done: CocoaPods, CI, backups, logging, health check, `launchd`. Next: 1. Turn on branch protection and secret scanning. 2. A free uptime monitor and crash reporting.

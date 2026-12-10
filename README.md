@@ -89,15 +89,15 @@ The server runs on your Mac, so the phone needs a private route to it:
    /Applications/Tailscale.app/Contents/MacOS/Tailscale serve --bg 8787
    ```
    It prints your address, e.g. `https://your-mac.tailXXXX.ts.net`. Put that in `EXPO_PUBLIC_API_URL` and rebuild. The setting survives restarts.
-4. Keep the Mac awake while you're out (System Settings → Battery → Options → prevent automatic sleeping when the display is off). If the app can't reach the server it says so and shows what's saved on the phone.
+4. Run the server in the background: `server/scripts/service.sh install`. It starts when you log in, restarts if it crashes, and keeps the Mac awake while it's plugged in (on battery, or with the lid closed, macOS may still sleep). If the app can't reach the server it says so within 5 seconds and shows what's saved on the phone.
 
 ### Day to day
 
-- **Start the server** after a restart: `cd server && npm run dev` (leave the window open).
+- **The server runs in the background** (see setup step 4). `server/scripts/service.sh status | restart | logs | uninstall`. Restart it after pulling server changes. For development, uninstall it and use `npm run dev` instead (both use port 8787).
 - **Is it up?** `curl localhost:8787/health` shows the commit it's running and its uptime.
 - **Logs:** `tail -f server/data/logs/$(date +%F).jsonl`: one line per request and per AI call (which model, how long, ok/busy/timeout/quota). Kept 14 days.
 - **Backups:** the app sends a copy of all its data once a day when it syncs; `server/data/backups/` keeps the last 30 days. Restore from Settings → Backups. `server/data/` is git-ignored: keep it in Time Machine for a second copy.
-- **Reinstall the app** every 7 days, or after app code changes: plug in and unlock the phone, then from `mobile/` run `npx expo run:ios --device --configuration Release`. Server-only changes apply without a reinstall.
+- **Reinstall the app** every 7 days (free signing; FitTrack doesn't use any paid service), or after app code changes: plug in and unlock the phone, then from `mobile/` run `npx expo run:ios --device --configuration Release`. Server-only changes apply without a reinstall.
 
 ### 4. Phone and accounts
 
@@ -125,7 +125,6 @@ The server runs on your Mac, so the phone needs a private route to it:
 
 ## Ideas for later
 
-- Use the label's pack size when no amount is given; barcode scanning for packaged food
+- Barcode scanning for packaged food, and re-logging a meal with one tap
 - Effort (RPE) from Hevy, and CSS test tracking for swimmers
-- Skip a busy AI model for a while instead of waiting on it every time; Gemini 4 Hydrogen (free, but often busy)
 - Weekly coaching sent as a notification
