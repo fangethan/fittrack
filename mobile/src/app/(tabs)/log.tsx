@@ -203,7 +203,7 @@ export default function LogMeal() {
               </>
             ) : (
               <>
-                <Image source={{ uri: photo }} style={styles.photo} />
+                <Image source={{ uri: photo }} style={styles.photo} resizeMode="contain" />
                 <TextInput
                   value={hint}
                   onChangeText={setHint}
