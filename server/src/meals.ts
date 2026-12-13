@@ -67,13 +67,20 @@ Use standard food-composition values (e.g. cooked white rice ~130 kcal / 2.7 g p
 (both cooked, or both dry), never cooked grams with dry values.
 Give your single best estimate, not a range.
 
+Packaged products in a photo: if the packaging shows the pack weight, use it. On a nutrition panel the pack weight is the serving
+size times the servings per pack (e.g. "Serving size 30 g, servings per package 1" is 30 g); a net weight ("Net wt", "Berat bersih")
+also counts. Trust these over batch, date or code stamps and over your own guess. If the panel lists values per 100 g, copy them;
+if only per serving, divide by the serving size. Check that grams times kcal per 100 g matches the panel's kcal per serving times
+the servings eaten. If no weight is visible and the user gave none, estimate it and say in "notes" that the pack weight is a guess.
+
 "product_search": for packaged or branded products (supermarket items, protein bars, yoghurt pouches, drinks, chain-restaurant
 items), a short search query to look up the official label: brand, then product line or flavour, most important words first, e.g.
 "YoPRO mango" or "YoPRO Perform mango passionfruit" (no generic words like "pouch" or "pack").
 null for unbranded and home-made food, and for saved foods.
 "label_code": null unless the user message lists label data and one entry is clearly this exact product (see below).
 "packs": for packaged products, how many packs, pouches, bars, cans or bottles were eaten (1 if not said); null for other food.
-"weight_stated": true only if the user gave the weight or volume (e.g. "200 g", "330 ml") or a part of a pack ("half the bar").
+"weight_stated": true if the user gave the weight or volume (e.g. "200 g", "330 ml") or a part of a pack ("half the bar"), or if
+you read the pack weight off the packaging in the photo.
 "label" is a short name for the whole meal (e.g. "Pork fried rice and watermelon").
 "portion" is a human description of the amount (e.g. "1 cup", "2 slices", "1 pouch").
 "saved_food_id" is null unless the item comes from the user's saved foods (see below).
@@ -84,7 +91,8 @@ matches one of them (by name, nickname, or obvious reference like "my shake"), s
 amount eaten (e.g. "2 servings" is twice its grams). Only estimate items that don't match a saved food.`;
 
 const LABEL_RULES = `Label data from a product database is listed below for some branded items. If one entry is clearly the exact
-product eaten (same brand, product line and flavour), set "label_code" to its code and copy its per-100 g values. Products in
+product eaten (same brand, product line and flavour), set "label_code" to its code and copy its per-100 g values. A nutrition
+panel readable in the photo beats this data: then leave "label_code" null and use the panel. Products in
 the same range can differ a lot (e.g. a "Perform" or "high protein" version), so don't pick a near miss; leave "label_code" null
 and estimate instead. If the user didn't give an amount, use the pack size from the entry's quantity.`;
 
