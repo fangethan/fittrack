@@ -114,7 +114,7 @@ The server runs on your Mac, so the phone needs a private route to it:
 2. Push the branch and open a pull request. The template has the checklist.
 3. Checks that must pass before merging:
    - **CI** (`server`: typecheck and tests; `mobile`: typecheck and lint). Required by branch protection.
-   - **Claude review** (`.github/workflows/claude-review.yml`): runs on every pull request and posts inline comments plus a summary covering security, correctness, code quality and CI. It uses the `CLAUDE_CODE_OAUTH_TOKEN` repo secret (your Claude subscription, no API billing). Findings are fixed on the branch, and every review conversation must be resolved before merging (enforced).
+   - **Claude review** (`.github/workflows/claude-review.yml`): an external second pass on every pull request, against the same "Code standards" in `CLAUDE.md` that local work follows: security, correctness, simplicity and reuse, efficiency, tests and CI. It posts inline comments and a summary. Clear, small findings it fixes itself in one `Claude fix:` commit, which it then reviews once more without editing; anything that needs a decision stays a comment for the owner. It never merges. It uses the `CLAUDE_CODE_OAUTH_TOKEN` repo secret (your Claude subscription, no API billing). Every review conversation must be resolved before merging (enforced).
    - **Ask Claude:** comment `@claude …` on a pull request to ask a question or have it make a change (`.github/workflows/claude.yml`; only people with write access can trigger it).
    - **GitHub security:** secret scanning with push protection, CodeQL code scanning and Dependabot security alerts run on their own.
 4. Merge on GitHub (squash), then delete the branch.
