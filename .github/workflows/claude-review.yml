@@ -8,9 +8,11 @@ on:
   pull_request:
     types: [opened, synchronize, ready_for_review, reopened]
 
+# Queue rather than cancel: Claude's own fix push starts the next run, and cancelling would cut off this
+# run's replies and summary.
 concurrency:
   group: claude-review-${{ github.event.pull_request.number }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   claude-review:
