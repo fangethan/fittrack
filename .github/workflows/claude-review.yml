@@ -1,6 +1,8 @@
 name: Claude review
 
-# Reviews every pull request for security, CI health and code quality, and posts the findings on the PR.
+# Second-pass review of every pull request against the code standards in CLAUDE.md (the same ones local
+# sessions follow). Posts findings on the PR, then fixes its own clear, small findings in one "Claude fix:"
+# commit. A push of that commit reruns this job in review-only mode, so it never loops.
 # Runs on the owner's Claude subscription (CLAUDE_CODE_OAUTH_TOKEN), no API billing.
 on:
   pull_request:
@@ -15,15 +17,40 @@ jobs:
     # Dependabot and fork PRs get no secrets; they are reviewed by hand instead.
     if: github.event.pull_request.draft == false && github.event.pull_request.user.login != 'dependabot[bot]' && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     permissions:
-      contents: read
+      contents: write
       pull-requests: write
       id-token: write
     steps:
+      # The PR branch itself (not the merge commit), so fixes can be pushed back to it.
       - uses: actions/checkout@v6
         with:
-          fetch-depth: 1
+          ref: ${{ github.event.pull_request.head.ref }}
+          fetch-depth: 2
+
+      - name: Review only, or review and fix?
+        id: mode
+        run: |
+          if git log -1 --format=%s | grep -q '^Claude fix:'; then
+            echo "fix=no" >> "$GITHUB_OUTPUT"
+          else
+            echo "fix=yes" >> "$GITHUB_OUTPUT"
+          fi
+
+      # Dependencies so the fix round can run the same checks as CI.
+      - uses: actions/setup-node@v4
+        if: steps.mode.outputs.fix == 'yes'
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: |
+            server/package-lock.json
+            mobile/package-lock.json
+      - if: steps.mode.outputs.fix == 'yes'
+        run: |
+          (cd server && npm ci)
+          (cd mobile && npm ci --legacy-peer-deps)
 
       - uses: anthropics/claude-code-action@v1
         with:
@@ -32,34 +59,54 @@ jobs:
           prompt: |
             REPO: ${{ github.repository }}
             PR NUMBER: ${{ github.event.pull_request.number }}
+            FIX ROUND: ${{ steps.mode.outputs.fix }}
 
-            You are reviewing a pull request for FitTrack, a personal fitness app (Expo app in mobile/, Hono server in
-            server/). The repository is PUBLIC. The PR branch is checked out in the working directory. Read CLAUDE.md
-            and mobile/AGENTS.md first: they are the project's rules.
+            You are the external reviewer for FitTrack, a personal fitness app (Expo app in mobile/, Hono server in
+            server/). The repository is PUBLIC. The PR branch is checked out. Read CLAUDE.md and mobile/AGENTS.md
+            first. The author already reviewed this change locally against the "Code standards" in CLAUDE.md; you
+            are the second pass with the same bar, looking for what they missed.
 
-            Review only what this PR changes (`gh pr diff`), reading surrounding code where you need context. In order
-            of priority:
+            Review only what this PR changes (`gh pr diff`), reading surrounding code where you need context.
+            In order of priority:
 
             1. Security. Leaked secrets or personal data (API keys, tokens, passwords, .env contents, Tailscale/ts.net
                addresses, emails, health data, logs or backups from server/data/). Vulnerabilities: missing auth on
                server routes, unvalidated input, injection (SQL, shell, path traversal), unsafe network calls to
                unknown hosts, secrets in logs, risky or untrusted new dependencies.
-            2. Correctness. Bugs a user would hit: wrong conditions, unhandled errors, races, null/undefined, timeouts,
-               data loss or overwrites in SQLite.
-            3. Code quality. Duplication, dead code, unclear names, functions doing too much, missing tests for new
-               logic, inconsistency with existing patterns, needless complexity. Say concretely how to improve it.
-            4. CI. Run `gh pr checks` once. If a check has already failed, say which and why it likely failed. Do not
-               wait for running checks: branch protection already requires them.
+            2. Correctness. Bugs a user would hit: wrong conditions, unhandled errors, races, null/undefined,
+               timeouts, data loss or overwrites in SQLite.
+            3. Simplicity and reuse. For every new function, component, helper or dependency, search the codebase
+               (Grep/Glob) for something that already does it, and name the existing code to use instead. Flag code
+               that could be shorter or plainer, abstractions with one caller, options nothing uses, dead code.
+            4. Efficiency. Repeated network or SQLite calls in loops, needless work on every render, slow paths.
+            5. Tests. New pure logic without tests in server/test, or tests left for removed code.
+            6. CI. Run `gh pr checks` once. If a check has already failed, say which and why it likely failed. Do
+               not wait for running checks: branch protection already requires them.
 
             How to report:
             - Post each specific issue as an inline comment with mcp__github_inline_comment__create_inline_comment
               (confirmed: true). Start it with "Important:" (must fix before merge), "Suggestion:" (would improve
               quality) or "Nit:" (optional), then the problem, a concrete scenario, and the fix.
-            - Then post ONE summary with `gh pr comment`: a verdict line ("Ready to merge", "Merge after fixes" or
-              "Needs work"), then short Security / Correctness / Code quality / CI sections. Say "No issues found" for
-              a section when that's the case. Don't repeat the inline comments in full.
-            - Only report real problems you can point to in the diff. No praise padding, no style nitpicks that a
-              linter would catch.
-            - Never print secret values, even partially, in a comment. Name the file and line instead.
+            - Only report real problems you can point to in the diff. No praise, no nitpicks a linter would catch.
+            - Never print secret values, even partially. Name the file and line instead.
+
+            Then, only if FIX ROUND is "yes", fix your own findings. If it is "no", the latest commit is your own
+            fix: review it like any other change, but edit nothing.
+            - Fix an Important or Suggestion finding only when you are sure it is right and the fix is small and
+              local: it reuses existing code where it can, keeps what the feature does, adds no dependency, and
+              touches nothing under .github/, no secrets or .env files, and no permissions in mobile/app.json.
+              Leave Nits and anything that needs the owner's decision as comments.
+            - Make the smallest change. Then run the checks for each side you touched (in server/:
+              `npm run typecheck` and `npm test`; in mobile/: `npx tsc --noEmit --noUnusedLocals` and
+              `npx expo lint`). If any check fails, undo your edits (`git checkout -- .`) and fix nothing.
+            - If checks pass, commit all fixes as ONE commit whose message starts with "Claude fix:" and lists
+              each fix, push it to the PR branch, and reply on each fixed inline comment with "Fixed in <sha>"
+              (`gh api repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}/comments/<id>/replies -f body=...`).
+            - Never merge, approve, close or retarget the PR. The owner decides when to merge.
+
+            Finally post ONE summary with `gh pr comment`: a verdict line ("Ready to merge", "Merge after fixes"
+            or "Needs work", judged after your fixes), short Security / Correctness / Simplicity and reuse /
+            Efficiency / Tests / CI sections ("No issues found" where that's the case), and a "Fixed by Claude"
+            list of what you changed, if anything. Don't repeat the inline comments in full.
           claude_args: |
-            --allowedTools "Read,Glob,Grep,mcp__github_inline_comment__create_inline_comment,Bash(gh pr comment:*),Bash(gh pr diff:*),Bash(gh pr view:*),Bash(gh pr checks:*)"
+            --allowedTools "Read,Glob,Grep,Edit,MultiEdit,Write,mcp__github_inline_comment__create_inline_comment,Bash(gh pr comment:*),Bash(gh pr diff:*),Bash(gh pr view:*),Bash(gh pr checks:*),Bash(gh api repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}/comments:*),Bash(git status:*),Bash(git diff:*),Bash(git log:*),Bash(git checkout -- :*),Bash(cd:*),Bash(npm run typecheck:*),Bash(npm test:*),Bash(npx tsc:*),Bash(npx expo lint:*)"
