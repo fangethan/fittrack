@@ -253,26 +253,6 @@ export function ProgressRing({
   );
 }
 
-/** A labelled horizontal progress bar, e.g. "Protein 96 / 150 g". Without a target it shows just the amount. */
-export function ProgressBar({ label, value, target, unit, color }: { label: string; value: number; target?: number | null; unit: string; color: string }) {
-  const t = useTheme();
-  const pct = target ? Math.min(1, value / target) : 0;
-  return (
-    <View style={{ flex: 1 }}>
-      <View style={styles.barHead}>
-        <Text style={[styles.barLabel, { color: t.text }]}>{label}</Text>
-        <Text style={[styles.barValue, { color: t.muted }]}>
-          <Text style={{ color: t.text, fontWeight: '700' }}>{Math.round(value)}</Text>
-          {target ? ` / ${Math.round(target)}` : ''} {unit}
-        </Text>
-      </View>
-      <View style={[styles.track, { backgroundColor: `${color}33` }]}>
-        <View style={{ width: `${(target ? pct : value > 0 ? 1 : 0) * 100}%`, height: '100%', borderRadius: 4, backgroundColor: color }} />
-      </View>
-    </View>
-  );
-}
-
 /** A small rounded label. */
 export function Pill({ text, color }: { text: string; color: string }) {
   return (
@@ -309,10 +289,6 @@ const styles = StyleSheet.create({
   note: { fontSize: 12, marginTop: 12, lineHeight: 17 },
   banner: { flexDirection: 'row', gap: 10, alignItems: 'flex-start', borderRadius: 14, padding: 12, marginBottom: 14 },
   bannerText: { flex: 1, fontSize: 13, lineHeight: 18 },
-  barHead: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 6 },
-  barLabel: { fontSize: 13, fontWeight: '600' },
-  barValue: { fontSize: 13, fontVariant: ['tabular-nums'] },
-  track: { height: 8, borderRadius: 4, overflow: 'hidden' },
   pill: { borderRadius: 10, paddingHorizontal: 8, paddingVertical: 3, alignSelf: 'flex-start' },
   pillText: { fontSize: 11, fontWeight: '700' },
 });
