@@ -85,3 +85,15 @@ export function onTrack(goal: Goal, targetDelta: number, avgBalance: number): { 
   const ok = Math.abs(avgBalance) < 200;
   return { ok, message: ok ? 'Holding close to maintenance.' : `Averaging ${r(avgBalance)} kcal off maintenance.` };
 }
+
+/** The one-line tip under Today's rings: what to do with what's left of the day. Null when there's no calorie target. */
+export function nextStep({ meals, remaining, proteinLeft }: { meals: number; remaining: number | null; proteinLeft: number | null }): string | null {
+  if (meals === 0) return 'Nothing logged yet. Start with a meal that has some protein.';
+  if (remaining === null) return null;
+  const r = Math.round;
+  if (Math.abs(remaining) <= 50) return 'Right on target for today.';
+  if (remaining < 0) return `${r(-remaining).toLocaleString('en')} kcal over today's target.`;
+  const kcal = `${r(remaining).toLocaleString('en')} kcal`;
+  if (proteinLeft !== null && proteinLeft >= 10) return `Aim for about ${Math.round(proteinLeft / 5) * 5} g protein in your last ${kcal}.`;
+  return `${kcal} left and your protein is done.`;
+}

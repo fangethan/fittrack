@@ -5,10 +5,11 @@ import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'r
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { SyncButton } from '@/components/SyncButton';
-
+import { TrophiesCard } from '@/components/TrophiesCard';
 import { Segmented } from '@/components/Button';
 import { CalorieChart, WeightChart } from '@/components/HistoryCharts';
 import { loadHistoryData } from '@/lib/data';
+import { listAchievements, type StoredAchievement } from '@/lib/db';
 import { startOfDay } from '@/lib/energy';
 import { buildHistory, RANGE_DAYS, type HistoryRange } from '@/lib/history';
 import { Card, ICONS, ScreenHeader, Stat, TAB_BAR_CLEARANCE, useTheme } from '@/lib/ui';
@@ -19,11 +20,14 @@ const signed = (n: number) => `${n > 0 ? '+' : n < 0 ? '−' : ''}${r(Math.abs(n
 const KCAL_PER_KG = 7700;
 
 type Loaded = Awaited<ReturnType<typeof loadHistoryData>>;
+type Metric = 'calories' | 'weight' | 'protein';
 
 export default function History() {
   const db = useSQLiteContext();
   const t = useTheme();
   const [range, setRange] = useState<HistoryRange>('week');
+  const [metric, setMetric] = useState<Metric>('calories');
+  const [trophies, setTrophies] = useState<StoredAchievement[]>([]);
   const [data, setData] = useState<Loaded | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -33,7 +37,9 @@ export default function History() {
     setLoading(true);
     setError(null);
     try {
-      setData(await loadHistoryData(db, RANGE_DAYS.year));
+      const [history, found] = await Promise.all([loadHistoryData(db, RANGE_DAYS.year), listAchievements(db).catch(() => [])]);
+      setData(history);
+      setTrophies(found);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -65,6 +71,18 @@ export default function History() {
       <ScrollView contentContainerStyle={styles.container} refreshControl={<RefreshControl refreshing={loading} onRefresh={load} />}>
         <ScreenHeader title="History" right={<SyncButton onSynced={load} />} />
         <Segmented
+          value={metric}
+          onChange={(v) => {
+            setMetric(v);
+            setSelected(null);
+          }}
+          options={[
+            { value: 'calories', label: 'Calories' },
+            { value: 'weight', label: 'Weight' },
+            { value: 'protein', label: 'Protein' },
+          ]}
+        />
+        <Segmented
           value={range}
           onChange={(v) => {
             setRange(v);
@@ -81,6 +99,61 @@ export default function History() {
 
         {view && s ? (
           <>
+            <Card
+              title={`${metric === 'calories' ? 'Calories' : metric === 'protein' ? 'Protein' : `Weight (${u})`}${range === '6m' ? ', weekly averages' : range === 'year' ? ', monthly averages' : ''}`}
+              icon={metric === 'calories' ? ICONS.energy : metric === 'protein' ? ICONS.protein : ICONS.weight}
+              tint={metric === 'calories' ? t.energy : metric === 'protein' ? t.protein : t.body}
+            >
+              {metric === 'weight' ? (
+                view.buckets.filter((b) => b.avgWeightKg !== null).length >= 2 ? (
+                  <>
+                    <WeightChart buckets={view.buckets} units={u} />
+                    {s.weightStartKg !== null && s.weightEndKg !== null ? (
+                      <Text style={[styles.note, { color: t.muted }]}>
+                        {fmtWeight(s.weightStartKg, u)} → {fmtWeight(s.weightEndKg, u)}
+                        {s.trendKgPerWeek !== null
+                          ? ` · trend ${s.trendKgPerWeek > 0 ? '+' : ''}${toDisplay(s.trendKgPerWeek, u).toFixed(2)} ${u}/week`
+                          : ''}
+                      </Text>
+                    ) : null}
+                  </>
+                ) : (
+                  <Text style={{ color: t.muted }}>Not enough weigh-ins in this period to draw a trend.</Text>
+                )
+              ) : (
+                <>
+                  <CalorieChart buckets={view.buckets} selected={selected} onSelect={setSelected} labelEvery={labelEvery} protein={metric === 'protein'} />
+                  <View style={[styles.detail, { borderColor: t.border }]}>
+                    {sel ? (
+                      <>
+                        <Text style={{ color: t.text, fontWeight: '600' }}>{sel.title}</Text>
+                        <Text style={{ color: t.muted, marginTop: 2, lineHeight: 19 }}>
+                          {metric === 'protein'
+                            ? sel.avgProtein !== null
+                              ? `${r(sel.avgProtein)} g protein`
+                              : 'Nothing logged'
+                            : `${sel.avgIntake !== null ? `${r(sel.avgIntake)} eaten` : 'Nothing logged'}${sel.avgBurn !== null ? ` · ${r(sel.avgBurn)} burned` : ''}${
+                                sel.avgBalance !== null ? ` · ${signed(sel.avgBalance)} kcal` : ''
+                              }`}
+                          {view.bucketKind !== 'day' ? ` (per day, ${sel.loggedDays}/${sel.days.length} days logged)` : ''}
+                        </Text>
+                        {view.bucketKind === 'day' ? (
+                          <Pressable onPress={() => router.push(`/day/${sel.key}`)} hitSlop={6}>
+                            <Text style={{ color: t.accent, marginTop: 4, fontWeight: '600' }}>Open this day ›</Text>
+                          </Pressable>
+                        ) : null}
+                      </>
+                    ) : (
+                      <Text style={{ color: t.muted }}>Tap a bar for details.</Text>
+                    )}
+                  </View>
+                  {metric === 'calories' && !data?.burnSource ? (
+                    <Text style={[styles.note, { color: t.muted }]}>Connect Garmin or Apple Health to see calories burned.</Text>
+                  ) : null}
+                </>
+              )}
+            </Card>
+
             <Card title={`Last ${range === 'week' ? '7 days' : range === 'month' ? '30 days' : range === '6m' ? '6 months' : '12 months'}`}>
               {s.loggedDays === 0 ? (
                 <Text style={{ color: t.muted }}>No meals logged in this period.</Text>
@@ -108,47 +181,6 @@ export default function History() {
                 </>
               )}
             </Card>
-
-            <Card title={range === '6m' ? 'Weekly averages' : range === 'year' ? 'Monthly averages' : 'Daily calories'} icon={ICONS.energy} tint={t.energy}>
-              <CalorieChart buckets={view.buckets} selected={selected} onSelect={setSelected} labelEvery={labelEvery} />
-              <View style={[styles.detail, { borderColor: t.border }]}>
-                {sel ? (
-                  <>
-                    <Text style={{ color: t.text, fontWeight: '600' }}>{sel.title}</Text>
-                    <Text style={{ color: t.muted, marginTop: 2, lineHeight: 19 }}>
-                      {sel.avgIntake !== null ? `${r(sel.avgIntake)} eaten` : 'Nothing logged'}
-                      {sel.avgBurn !== null ? ` · ${r(sel.avgBurn)} burned` : ''}
-                      {sel.avgBalance !== null ? ` · ${signed(sel.avgBalance)} kcal` : ''}
-                      {view.bucketKind !== 'day' ? ` (per day, ${sel.loggedDays}/${sel.days.length} days logged)` : ''}
-                    </Text>
-                    {view.bucketKind === 'day' ? (
-                      <Pressable onPress={() => router.push(`/day/${sel.key}`)} hitSlop={6}>
-                        <Text style={{ color: t.accent, marginTop: 4, fontWeight: '600' }}>Open this day ›</Text>
-                      </Pressable>
-                    ) : null}
-                  </>
-                ) : (
-                  <Text style={{ color: t.muted }}>Tap a bar for details.</Text>
-                )}
-              </View>
-              {!data?.burnSource ? (
-                <Text style={[styles.note, { color: t.muted }]}>Connect Garmin or Apple Health to see calories burned.</Text>
-              ) : null}
-            </Card>
-
-            {view.buckets.filter((b) => b.avgWeightKg !== null).length >= 2 ? (
-              <Card title={`Weight (${u})`} icon={ICONS.weight} tint={t.body}>
-                <WeightChart buckets={view.buckets} units={u} />
-                {s.weightStartKg !== null && s.weightEndKg !== null ? (
-                  <Text style={[styles.note, { color: t.muted }]}>
-                    {fmtWeight(s.weightStartKg, u)} → {fmtWeight(s.weightEndKg, u)}
-                    {s.trendKgPerWeek !== null
-                      ? ` · trend ${s.trendKgPerWeek > 0 ? '+' : ''}${toDisplay(s.trendKgPerWeek, u).toFixed(2)} ${u}/week`
-                      : ''}
-                  </Text>
-                ) : null}
-              </Card>
-            ) : null}
 
             <Card title={view.bucketKind === 'day' ? 'Days' : view.bucketKind === 'week' ? 'Weeks' : 'Months'}>
               <View style={[styles.tableHead, { borderColor: t.border }]}>
@@ -189,6 +221,7 @@ export default function History() {
                   : 'Averages per day. Switch to Week or Month to open individual days.'}
               </Text>
             </Card>
+            <TrophiesCard items={trophies} units={u} />
           </>
         ) : null}
       </ScrollView>
