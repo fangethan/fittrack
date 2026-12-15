@@ -37,7 +37,7 @@ export default function History() {
     setLoading(true);
     setError(null);
     try {
-      const [history, found] = await Promise.all([loadHistoryData(db, RANGE_DAYS.year), listAchievements(db)]);
+      const [history, found] = await Promise.all([loadHistoryData(db, RANGE_DAYS.year), listAchievements(db).catch(() => [])]);
       setData(history);
       setTrophies(found);
     } catch (e) {
