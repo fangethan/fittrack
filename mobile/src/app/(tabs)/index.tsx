@@ -24,6 +24,8 @@ import { Banner, Card, Icon, IconButton, type IconName, ICONS, layout, Note, Pro
 import { fmtWeight, toDisplay } from '@/lib/units';
 
 const r = (n: number) => Math.round(n).toLocaleString();
+/** "+0.3", "−0.4", or "0.0" when it rounds to zero. */
+const signedRate = (v: number) => (Math.abs(v) < 0.05 ? '0.0' : `${v > 0 ? '+' : '−'}${Math.abs(v).toFixed(1)}`);
 
 /** Healthy weekly rate of change as % of bodyweight, per goal. */
 const RATE_RANGE = { lose: [-1, -0.5], gain: [0.25, 0.5], maintain: [-0.25, 0.25] } as const;
@@ -261,7 +263,7 @@ export default function Dashboard() {
             t.body,
             data.latestWeightKg ? fmtWeight(data.latestWeightKg, u) : '—',
             data.trendKgPerWeek !== null
-              ? `${data.trendKgPerWeek > 0 ? '+' : '−'}${Math.abs(toDisplay(data.trendKgPerWeek, u)).toFixed(1)} ${u} / week${toTarget !== null ? ` · ${fmtWeight(Math.abs(toTarget), u)} to go` : ''}`
+              ? `${signedRate(toDisplay(data.trendKgPerWeek, u))} ${u} / week${toTarget !== null ? ` · ${fmtWeight(Math.abs(toTarget), u)} to go` : ''}`
               : 'Weigh in a few times to see a trend',
             pctPerWeek === null ? undefined : rateOk ? t.good : t.warn,
             () => router.push('/body'),
