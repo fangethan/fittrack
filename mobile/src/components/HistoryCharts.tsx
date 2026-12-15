@@ -7,34 +7,40 @@ import { toDisplay, type Units } from '@/lib/units';
 const CHART_H = 160;
 const AXIS_W = 40;
 
-/** Round up to a tidy axis maximum (500 kcal steps). */
-const niceMax = (v: number) => Math.max(500, Math.ceil((v * 1.08) / 500) * 500);
+/** Round up to a tidy axis maximum, in `step`s (500 kcal for calories, 50 g for protein). */
+const niceMax = (v: number, step: number) => Math.max(step, Math.ceil((v * 1.08) / step) * step);
 
 /**
  * Bars = average kcal eaten per logged day in each bucket. Tick = average kcal burned.
  * One series per encoding, one shared kcal axis. Tap a column to select it.
+ * With `protein`, the bars are average grams of protein instead, with no burn tick.
  */
 export function CalorieChart({
   buckets,
   selected,
   onSelect,
   labelEvery = 1,
+  protein = false,
 }: {
   buckets: Bucket[];
   selected: string | null;
   onSelect: (key: string | null) => void;
   labelEvery?: number;
+  protein?: boolean;
 }) {
   const t = useTheme();
-  const max = niceMax(Math.max(0, ...buckets.map((b) => Math.max(b.avgIntake ?? 0, b.avgBurn ?? 0))));
+  const value = (b: Bucket) => (protein ? b.avgProtein : b.avgIntake);
+  const burn = (b: Bucket) => (protein ? null : b.avgBurn);
+  const color = protein ? t.protein : t.energy;
+  const max = niceMax(Math.max(0, ...buckets.map((b) => Math.max(value(b) ?? 0, burn(b) ?? 0))), protein ? 50 : 500);
   const y = (v: number) => (v / max) * CHART_H;
-  const hasBurn = buckets.some((b) => b.avgBurn !== null);
+  const hasBurn = buckets.some((b) => burn(b) !== null);
 
   return (
     <View>
       <View style={styles.legend}>
-        <View style={[styles.swatch, { backgroundColor: t.accent }]} />
-        <Text style={[styles.legendText, { color: t.muted }]}>Eaten (avg/day)</Text>
+        <View style={[styles.swatch, { backgroundColor: color }]} />
+        <Text style={[styles.legendText, { color: t.muted }]}>{protein ? 'Protein, g (avg/day)' : 'Eaten (avg/day)'}</Text>
         {hasBurn ? (
           <>
             <View style={[styles.tickSwatch, { backgroundColor: t.text }]} />
@@ -48,7 +54,7 @@ export function CalorieChart({
         <View style={{ width: AXIS_W, height: CHART_H }}>
           {[max, max / 2, 0].map((v) => (
             <Text key={v} style={[styles.axisLabel, { color: t.muted, top: CHART_H - y(v) - 7 }]}>
-              {v >= 1000 ? `${(v / 1000).toFixed(v % 1000 ? 1 : 0)}k` : v}
+              {v >= 1000 ? `${(v / 1000).toFixed(v % 1000 ? 1 : 0)}k` : Math.round(v)}
             </Text>
           ))}
         </View>
@@ -67,24 +73,24 @@ export function CalorieChart({
                     key={b.key}
                     onPress={() => onSelect(selected === b.key ? null : b.key)}
                     style={styles.col}
-                    accessibilityLabel={`${b.title}: ${b.avgIntake ? Math.round(b.avgIntake) : 'no'} kcal eaten${
-                      b.avgBurn ? `, ${Math.round(b.avgBurn)} burned` : ''
+                    accessibilityLabel={`${b.title}: ${value(b) ? Math.round(value(b)!) : 'no'} ${protein ? 'g protein' : 'kcal eaten'}${
+                      burn(b) ? `, ${Math.round(burn(b)!)} burned` : ''
                     }`}
                   >
-                    {b.avgIntake ? (
+                    {value(b) ? (
                       <View
                         style={{
-                          height: Math.max(2, y(b.avgIntake)),
+                          height: Math.max(2, y(value(b)!)),
                           marginHorizontal: 1,
                           borderTopLeftRadius: 4,
                           borderTopRightRadius: 4,
-                          backgroundColor: t.accent,
+                          backgroundColor: color,
                           opacity: dim ? 0.35 : 1,
                         }}
                       />
                     ) : null}
-                    {b.avgBurn ? (
-                      <View style={[styles.tick, { bottom: y(b.avgBurn) - 1, backgroundColor: t.text, opacity: dim ? 0.35 : 1 }]} />
+                    {burn(b) ? (
+                      <View style={[styles.tick, { bottom: y(burn(b)!) - 1, backgroundColor: t.text, opacity: dim ? 0.35 : 1 }]} />
                     ) : null}
                   </Pressable>
                 );
@@ -115,7 +121,7 @@ export function WeightChart({ buckets, units }: { buckets: Bucket[]; units: Unit
   if (vals.length < 2) return null;
   const lo = Math.floor(Math.min(...vals) - 0.5);
   const hi = Math.ceil(Math.max(...vals) + 0.5);
-  const H = 90;
+  const H = CHART_H;
   const y = (v: number) => ((v - lo) / (hi - lo)) * H;
 
   return (
@@ -135,7 +141,7 @@ export function WeightChart({ buckets, units }: { buckets: Bucket[]; units: Unit
           {pts.map((v, i) => (
             <View key={buckets[i].key} style={styles.col}>
               {v !== null ? (
-                <View style={[styles.dot, { bottom: y(v) - 4, backgroundColor: t.accent, borderColor: t.card }]} />
+                <View style={[styles.dot, { bottom: y(v) - 4, backgroundColor: t.body, borderColor: t.card }]} />
               ) : null}
             </View>
           ))}
